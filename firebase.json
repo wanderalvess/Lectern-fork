@@ -50,7 +50,7 @@
         ]
       },
       {
-        "source": "/app/index.html",
+        "source": "/app{,/,/index.html}",
         "headers": [
           {
             "key": "Cache-Control",
