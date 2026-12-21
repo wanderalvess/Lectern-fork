@@ -1943,7 +1943,7 @@ function renderCourseDetail() {
           <select class="m-input" data-lf="year"><option value="">${t('m.filter.anyYear')}</option>${years.map((y) => `<option ${f.year === String(y) ? 'selected' : ''}>${y}</option>`).join('')}</select>
         </div>` : ''}
         ${sections.length ? `
-          <div class="m-chips sd-tabs">
+          <div class="m-chips sd-tabs${isFilm && genreOpts.length ? ' sd-tabs-dup' : ''}">
             ${sections.map((s) => `
               <button class="m-chip ${state.activeSection === s ? 'active' : ''}" data-section="${esc(s)}">${esc(s)}${isFilm ? '' : ' · ' + secStat(s)}</button>
             `).join('')}
@@ -2101,6 +2101,7 @@ function remoteBarSync() {
   const tv = remoteClient.tvs().find((x) => x.state.st !== 'idle');
   const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login');
   let el = document.getElementById('m-tvbar');
+  document.body.classList.toggle('has-tvbar', show);
   if (!show) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('button'); el.id = 'm-tvbar'; el.className = 'm-tvbar'; document.body.appendChild(el); }
   el.onclick = () => openRemote(tv.id);

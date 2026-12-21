@@ -34,6 +34,11 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.5 — 2026-12-21
+- **Canal no celular** mais compacto: capa menor, sem a linha de gêneros quando já existe o filtro Gênero, e mais espaço para o título dos filmes na lista.
+- O destaque da aba **Vídeos** ocupa menos tela.
+- A faixa "Na TV" não cobre mais o fim da página do canal.
+
 ### 3.5.4 — 2026-12-21
 - **Player no celular** mais limpo: o título aparece inteiro em linha própria e miniatura, girar, concluído e notas ficam no menu ⋯.
 - O botão de **Tocar na TV** agora sempre aparece; sem TV ligada, ele explica o que falta (Lectern aberto na TV, mesma conta).

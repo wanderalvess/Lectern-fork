@@ -1455,3 +1455,25 @@ body.tv .ab-ver { font-size: 17px; }
   .p-more { display: none; position: absolute; right: 0; top: 52px; z-index: 8; gap: 8px; padding: 8px; border-radius: 26px; background: rgba(12, 14, 20, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(10px); }
   .p-more.open { display: flex; }
 }
+
+/* Celular: capa menor (o foco é o conteúdo), sem gêneros duplicados, lista com título legível e espaço para a faixa da TV. */
+@media (max-width: 640px) {
+  .m-detail-hero { height: 120px; }
+  .sd-head { margin-top: -52px; gap: 14px; }
+  .sd-poster { width: 84px; border-radius: 10px; }
+  .sd-info .m-detail-title { font-size: 22px; }
+  .sd-tabs-dup { display: none; }
+  .m-lesson { gap: 8px; padding: 8px 4px; }
+  .m-lesson-thumb { width: 96px; height: 54px; }
+  .m-lesson-title { font-size: 15px; }
+  .m-lesson .m-icon-btn { width: 34px; height: 34px; }
+}
+.m-app.no-tabs .m-page { padding-bottom: 24px; }
+body.has-tvbar .m-app.no-tabs .m-page { padding-bottom: 96px; }
+body.has-tvbar .m-app.no-tabs ~ .m-tvbar, body.has-tvbar:has(.m-app.no-tabs) .m-tvbar { bottom: calc(14px + var(--safe-bottom, 0px)); }
+@media (max-width: 640px) {
+  .sv-hero { min-height: 330px; }
+  .sv-hero-art { width: 100px; top: 104px; right: 16px; }
+  .sv-hero-body { padding-bottom: 16px; gap: 8px; }
+  .sv-hero-title { font-size: clamp(26px, 8vw, 34px); }
+}

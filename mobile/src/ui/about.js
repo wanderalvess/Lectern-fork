@@ -4,6 +4,11 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.5', 'Telas mais compactas no celular', [
+      'A capa do canal e o destaque da aba Vídeos ficaram menores, para o conteúdo aparecer logo.',
+      'A linha de gêneros some quando já existe o filtro Gênero, e os títulos da lista têm mais espaço.',
+      'A faixa "Na TV" não cobre mais o fim da lista.',
+    ]],
     ['3.5.4', 'Player mais limpo', [
       'No celular, o título do vídeo aparece inteiro e os botões menos usados ficam no menu ⋯.',
       'O botão de TV sempre aparece e explica o que falta quando nenhuma TV está ligada.',
@@ -46,6 +51,11 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.5', 'More compact screens on phones', [
+      'The channel cover and the Videos highlight are smaller so the content shows first.',
+      'The genre row is hidden when the Genre filter already exists, and list titles get more room.',
+      'The "On TV" bar no longer covers the end of the list.',
+    ]],
     ['3.5.4', 'Cleaner player', [
       'On phones the video title shows in full and the less used buttons moved to the ⋯ menu.',
       'The TV button is always visible and explains what is missing when no TV is on.',
@@ -88,6 +98,11 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.5', 'Pantallas más compactas en el móvil', [
+      'La portada del canal y el destacado de Videos son más pequeños para que el contenido se vea primero.',
+      'La fila de géneros se oculta cuando ya existe el filtro Género, y los títulos de la lista tienen más espacio.',
+      'La barra "En la TV" ya no tapa el final de la lista.',
+    ]],
     ['3.5.4', 'Reproductor más limpio', [
       'En el móvil el título del video se ve completo y los botones menos usados pasaron al menú ⋯.',
       'El botón de TV siempre aparece y explica qué falta cuando no hay ninguna TV encendida.',

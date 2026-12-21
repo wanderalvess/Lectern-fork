@@ -1,13 +1,13 @@
 {
-    "versionCode": 22,
-    "versionName": "3.5.4",
+    "versionCode": 23,
+    "versionName": "3.5.5",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Player mais limpo no celular (título inteiro e menu ⋯) e botão de TV sempre visível, explicando o que falta quando nenhuma TV está ligada.",
+    "notes": "Telas mais compactas no celular: capa do canal e destaque de Vídeos menores, sem a linha de gêneros repetida, títulos da lista com mais espaço e faixa da TV que não cobre o fim da lista.",
     "desktop": {
         "version": "1.4.0",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.4.0",
         "notes": "Favoritos, entrar com a conta Lectern, filmes e séries com TMDB e filtros, downloads offline e tela Sobre."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "e87931e1915d69d416b540c8a04a56562c7058ea445812c4d8dd757f4575d6ef"
+    "sha256": "73abf1b629eeb1bc6f2ead46726317c7f729b30386c559e80c33d3644a41f590"
 }
