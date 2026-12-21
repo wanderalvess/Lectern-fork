@@ -50,14 +50,21 @@
     @keyframes sp-grid{to{background-position:0 44px}}
     @keyframes sp-rise{0%{opacity:0;transform:translateY(0)}15%{opacity:.8}100%{opacity:0;transform:translateY(-70vh)}}
     @media (prefers-reduced-motion:reduce){#splash *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
-    /* TV (webOS etc.): abertura leve — sem grade em perspectiva, partículas, desfoque nem mistura de camadas */
-    .tvlite #splash .grid,.tvlite #splash .dot,.tvlite #splash .orb{display:none}
-    .tvlite #splash .glow{animation:none;opacity:.9}
-    .tvlite #splash .flip{animation:none}
-    .tvlite #splash .word span{filter:none;animation-duration:.4s}
-    .tvlite #splash .word::after{display:none}
-    .tvlite #splash .bar i{animation:none;width:100%}
-    .tvlite #splash{transition:opacity .3s ease}
+    /* TV (webOS etc.): abertura própria, curta (~1,9 s) e só com opacity/transform (a GPU da TV dá conta; nada repinta).
+       Sequência: halo acende -> marca entra com leve zoom -> nome sobe -> frase -> segura -> some. Sem loops infinitos. */
+    .tvlite #splash .grid,.tvlite #splash .dot,.tvlite #splash .orb,.tvlite #splash .bar,.tvlite #splash .word::after{display:none}
+    .tvlite #splash{transition:opacity .35s ease;transform:none}
+    .tvlite #splash.out{transform:none}
+    .tvlite #splash .glow{animation:tv-glow 1.6s ease-out both;transform:scale(1);opacity:0;will-change:opacity}
+    .tvlite #splash .ring{animation:none;stroke-dashoffset:0}
+    .tvlite #splash .book,.tvlite #splash .play,.tvlite #splash .flip{animation:none;opacity:1;transform:none}
+    .tvlite #splash svg{opacity:0;animation:tv-mark .7s cubic-bezier(.2,.8,.2,1) .15s both;will-change:opacity,transform}
+    .tvlite #splash .word{clip-path:none;opacity:0;animation:tv-rise .6s cubic-bezier(.2,.8,.2,1) .6s both;will-change:opacity,transform}
+    .tvlite #splash .word span{opacity:1;transform:none;filter:none;animation:none}
+    .tvlite #splash .tag{animation:tv-rise .6s ease 1s both;opacity:0}
+    @keyframes tv-glow{0%{opacity:0}60%{opacity:.9}100%{opacity:.7}}
+    @keyframes tv-mark{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
+    @keyframes tv-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   </style>
   <script>if(/Web0S|webOS|SMART-TV|SmartTV|Tizen|Android TV|AFT|BRAVIA|HbbTV/i.test(navigator.userAgent)||/[?&]tv=1/.test(location.search))document.documentElement.className+=' tvlite'</script>
 </head>
