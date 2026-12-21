@@ -34,6 +34,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.1 — 2026-12-21
+- **Correção**: o download para assistir offline no Android baixava o arquivo errado (parava em poucos KB) e o vídeo baixado não abria. Agora baixa inteiro e toca do próprio aparelho.
+
 ### 3.5.0 — 2026-12-21
 - **Sobre**: novidades, privacidade e termos de uso (o Lectern não hospeda nem gerencia conteúdo).
 - Download para assistir offline também na versão web (Chrome, Edge, Android).

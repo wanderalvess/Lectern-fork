@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.1', 'Correção do download offline', [
+      'O download para assistir offline no Android baixava o arquivo errado e o vídeo não abria. Agora baixa inteiro e toca do aparelho, sem internet.',
+    ]],
     ['3.5.0', 'Offline, favoritos e Sobre', [
       'Download para assistir offline também no navegador (Chrome, Edge e Android) e no computador, com tela de armazenamento.',
       'Desktop: favoritos, entrar com a conta Lectern no primeiro uso, filmes e séries com capa, nota e filtros, quadrinhos e livros abrindo de novo.',
@@ -32,6 +35,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.1', 'Offline download fix', [
+      'The offline download on Android saved the wrong file and the video would not open. It now downloads completely and plays from the device, without internet.',
+    ]],
     ['3.5.0', 'Offline, favorites and About', [
       'Download to watch offline also in the browser (Chrome, Edge and Android) and on the computer, with a storage screen.',
       'Desktop: favorites, sign in with your Lectern account on first run, movies and series with poster, rating and filters, comics and books open again.',
@@ -60,6 +66,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.1', 'Arreglo de la descarga sin conexión', [
+      'La descarga para ver sin conexión en Android guardaba el archivo equivocado y el video no abría. Ahora se descarga completo y se reproduce desde el dispositivo, sin internet.',
+    ]],
     ['3.5.0', 'Sin conexión, favoritos y Acerca de', [
       'Descarga para ver sin conexión también en el navegador (Chrome, Edge y Android) y en el computador, con pantalla de almacenamiento.',
       'Escritorio: favoritos, entrar con la cuenta Lectern en el primer uso, películas y series con portada, nota y filtros, cómics y libros se abren de nuevo.',
