@@ -1,13 +1,13 @@
 {
-    "versionCode": 18,
-    "versionName": "3.5.0",
+    "versionCode": 19,
+    "versionName": "3.5.1",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Sobre com novidades e privacidade; download offline também na web; Tirar de Continuar; favoritar e marcar como assistido na TV; abertura da TV mais leve; Só Wi-Fi e material de aula corrigidos.",
+    "notes": "Corrige o download para assistir offline no Android: agora baixa o vídeo inteiro e toca do aparelho, sem internet.",
     "desktop": {
         "version": "1.4.0",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.4.0",
         "notes": "Favoritos, entrar com a conta Lectern, filmes e séries com TMDB e filtros, downloads offline e tela Sobre."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "bd01a6d41e594d79c69f51e96a9ad7da27a4e9667c7af62e0fbaec8da76d3588"
+    "sha256": "167ef1f326d3a48444e46225476e8f23afcf9d7fee5f51dd96974266466c85ac"
 }
