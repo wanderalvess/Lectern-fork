@@ -19,9 +19,12 @@ document.addEventListener('error', (e) => { if (e.target && e.target.tagName ===
 
 const state = {
   base: '', settings: {}, courses: [], progress: {}, dismissed: {}, last: null, me: null, drive: null,
-  query: '', tab: 'all', favs: {},
+  query: '', tab: 'all', favs: {}, dl: {},
   view: null, // {type:'home'|'courses'|'progress'} | {type:'course', ...} | {type:'drive', ...}
 };
+
+const { MEDIA_KINDS, isFilmKind, lessonInfo, filterFilms, sortFilms, yearsOf, genresOf, allGenres, groupFavs } = window.MediaLogic;
+const isMedia = (c) => MEDIA_KINDS.includes(c.kind);
 
 // ---------- i18n (strings live in i18n.js)
 let LANG = 'en';
@@ -108,6 +111,7 @@ const I = {
   cast: '<svg viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4"/><path d="M3 20h.01"/></svg>',
   next: '<svg viewBox="0 0 24 24"><path d="m6 6 9 6-9 6zM18 6v12"/></svg>',
   close: '<svg viewBox="0 0 24 24" style="stroke-width:2.2"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   folder: '<svg viewBox="0 0 24 24" style="width:44px;height:44px;stroke-width:1.4"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
 };
 const BAR_COLORS = ['var(--ok)', 'var(--purple)', 'var(--accent)', 'var(--orange)'];
@@ -140,7 +144,7 @@ function colorFor(str) {
 }
 function initials(s) { return (String(s).trim()[0] || '?').toUpperCase(); }
 function show(id) {
-  $$('#screen-setup,#screen-login,#screen-main').forEach((e) => e.classList.toggle('hidden', e.id !== id));
+  $$('#screen-setup,#screen-acct,#screen-login,#screen-main').forEach((e) => e.classList.toggle('hidden', e.id !== id));
   $('#authLang').classList.toggle('hidden', id === 'screen-main');
 }
 
@@ -244,6 +248,8 @@ api.onEvent((ev) => {
   } else if (ev.type === 'course-updated') {
     const c = state.courses.find((x) => x.id === ev.courseId); if (c) c.count = ev.count;
     if (state.view && state.view.type === 'course' && state.view.course.id === ev.courseId) refreshLessonsQuiet();
+  } else if (ev.type === 'dl-update') {
+    onDlUpdate(ev);
   } else if (ev.type === 'download-progress') {
     toast(t('toast.downloading', { p: Math.round(ev.pct * 100) }), 1500);
   }
@@ -273,10 +279,50 @@ $('#btnSaveCreds').onclick = async () => {
   $('#setupErr').textContent = '';
   try {
     await api.saveCredentials($('#apiId').value, $('#apiHash').value);
+    api.syncStatus().then((st) => { if (st.signedIn) api.syncNow().catch(() => {}); }).catch(() => {}); // com conta Lectern, as chaves vão para a nuvem
     await api.init();
     startLogin();
   } catch (e) { $('#setupErr').textContent = e.message; }
 };
+
+// Primeira vez com conta Lectern: entra na conta, traz API ID/Hash e telefone da nuvem e segue para o código do Telegram.
+$('#btnHaveAcct').onclick = () => { $('#aErr').textContent = ''; $('#aOk').textContent = ''; show('screen-acct'); setTimeout(() => $('#aEmail').focus(), 50); };
+$('#btnAcctBack').onclick = () => show('screen-setup');
+$('#btnAcctForgot').onclick = async () => {
+  const email = $('#aEmail').value.trim();
+  $('#aOk').textContent = '';
+  if (!EMAIL_RE.test(email)) { $('#aErr').textContent = t('acc.forgotNeedEmail'); return; }
+  $('#aErr').textContent = '';
+  try { await api.syncResetPassword(email); $('#aOk').textContent = t('acc.forgotSent', { email }); }
+  catch (e) { $('#aErr').textContent = t('acc.err', { msg: e.message }); }
+};
+async function acctSignIn() {
+  const email = $('#aEmail').value.trim(), pass = $('#aPass').value;
+  $('#aOk').textContent = '';
+  if (!email || !pass) { $('#aErr').textContent = t('acc.missing'); return; }
+  if (!EMAIL_RE.test(email)) { $('#aErr').textContent = t('acc.emailBad'); return; }
+  $('#aErr').textContent = '';
+  const btn = $('#btnAcctGo'); btn.disabled = true;
+  try {
+    try { await api.syncSignIn(email, pass, false); }
+    catch (e) {
+      // o login pode ter dado certo e só a sincronização falhou (rede): segue se a conta ficou ativa
+      const st = await api.syncStatus().catch(() => ({}));
+      if (!st.signedIn) throw e;
+    }
+    $('#aPass').value = '';
+    try { state.favs = (await api.getFavorites()) || {}; } catch {}
+    const s = await api.state();
+    state.settings = s.settings;
+    if (!s.hasCredentials) { $('#setupErr').textContent = ''; $('#setupAccNote').textContent = t('setup.accNoKeys'); show('screen-setup'); return; }
+    if (await api.init()) return enterApp();
+    startLogin(); // o telefone salvo na conta já vem preenchido
+  } catch (e) {
+    $('#aErr').textContent = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(e.message) ? t('setup.accBad') : t('acc.err', { msg: e.message });
+  } finally { btn.disabled = false; }
+}
+$('#btnAcctGo').onclick = acctSignIn;
+$$('#screen-acct input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') acctSignIn(); }));
 $('#btnResetCreds').onclick = () => show('screen-setup');
 $$('[data-submit]').forEach((b) => b.onclick = () => {
   const kind = b.dataset.submit;
@@ -308,6 +354,8 @@ async function enterApp() {
     if (state.view && state.view.type === 'home') renderPage();
   }).catch(() => {});
   refreshDriveStatus();
+  loadDownloads();
+  if (window.TMDB) window.TMDB.init();
   await loadCourses();
 }
 
@@ -330,12 +378,13 @@ async function loadCourses() {
 
 function visibleCourses() {
   // Only channels with a course index message (plus Drive folders).
-  return state.courses.filter((c) => c.index === true && c.count !== 0 && !c.hidden);
+  // Canais com índice de aulas, mais os de quadrinhos/livros (que não têm índice mas abrem no leitor).
+  return state.courses.filter((c) => (c.index === true || c.kind === 'comic') && c.count !== 0 && !c.hidden);
 }
 function matchesQuery(c) { const q = state.query.trim().toLowerCase(); return !q || courseTitle(c).toLowerCase().includes(q) || c.title.toLowerCase().includes(q); }
 
 // ---------- navigation
-const TITLE_KEYS = { home: 'nav.home', courses: 'nav.courses', progress: 'nav.progress', drive: 'nav.drive', library: 'nav.library', account: 'nav.account', explore: 'nav.explore' };
+const TITLE_KEYS = { home: 'nav.home', courses: 'nav.courses', progress: 'nav.progress', drive: 'nav.drive', library: 'nav.library', account: 'nav.account', explore: 'nav.explore', about: 'menu.aboutT', favorites: 'nav.favs', downloads: 'nav.downloads' };
 // Leaving the course page turns the player off (otherwise it keeps playing hidden).
 function stopPlayer() {
   if (cast) stopCast(); // sem a página do curso não há como controlar a TV
@@ -373,6 +422,31 @@ function renderPage() {
   else if (v === 'library') renderLibrary();
   else if (v === 'account') renderAccount();
   else if (v === 'explore') renderExplore();
+  else if (v === 'about') renderAbout();
+  else if (v === 'favorites') renderFavorites();
+  else if (v === 'downloads') renderDownloads();
+}
+
+// ---------- Sobre: versão, novidades e privacidade
+async function renderAbout() {
+  const A = window.ABOUT;
+  const block = (title, body) => `<section class="ab-block"><h4>${title}</h4>${body}</section>`;
+  let ver = '';
+  try { ver = await api.appVersion(); } catch {}
+  const news = A.notes(LANG).map(([v, title, items]) => block(`<span class="ab-ver">${esc(v)}</span> ${esc(title)}`, `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`)).join('');
+  const legal = A.legal(LANG).map(([title, ...ps]) => block(esc(title), ps.map((p) => `<p>${esc(p)}</p>`).join(''))).join('');
+  $('#content').innerHTML = `<div class="ab-wrap">
+    <div class="card ab-head"><div><b>Lectern</b><div class="muted">${esc(t('about.version', { v: ver || '—' }))}</div></div><div><button class="btn small" id="abCheck">${esc(t('about.check'))}</button><div class="muted tiny" id="abMsg"></div></div></div>
+    <h2 class="ab-h">${esc(t('about.news'))}</h2>${news}
+    <h2 class="ab-h">${esc(t('about.legal'))}</h2>${legal}</div>`;
+  $('#abCheck').onclick = async () => {
+    $('#abMsg').textContent = t('about.checking');
+    try {
+      const u = await api.checkUpdate();
+      if (u) { $('#abMsg').innerHTML = `${esc(t('upd.title', { v: u.name }))} · <a href="#" id="abGo">${esc(t('upd.btn'))}</a>`; $('#abGo').onclick = (e) => { e.preventDefault(); api.openExternal(u.url); }; }
+      else $('#abMsg').textContent = t('about.upToDate');
+    } catch { $('#abMsg').textContent = t('about.err'); }
+  };
 }
 
 $$('[data-go]').forEach((a) => a.onclick = (e) => { e.preventDefault(); go(a.dataset.go); });
@@ -381,7 +455,7 @@ $('#search').oninput = (e) => {
   const v = state.view && state.view.type;
   if (v === 'course') renderOutline();
   else if (v === 'home' && state.query) { state.view = { type: 'courses' }; state.tab = 'all'; renderPage(); }
-  else if (v === 'courses' || v === 'home') renderPage();
+  else if (v === 'courses' || v === 'home' || v === 'favorites') renderPage();
 };
 $('#btnUser').onclick = (e) => { e.stopPropagation(); $('#userMenu').classList.toggle('hidden'); };
 document.addEventListener('click', (e) => { if (!e.target.closest('.menuwrap')) $('#userMenu').classList.add('hidden'); });
@@ -502,7 +576,9 @@ function heroCard(c, p) {
     <button class="dh-play" type="button">${I.play || '▶'} ${esc(t('home.continue'))}</button></div></div>`;
 }
 function renderHome() {
-  const list = visibleCourses();
+  const all = visibleCourses();
+  const mediaList = all.filter(isMedia);
+  const list = all.filter((c) => !isMedia(c));
   const prog = inProgress();
   const first = state.me && state.me.name ? state.me.name.split(' ')[0] : '';
   let html = `<div class="hello"><h2>${esc(first ? t('home.helloName', { name: first }) : t('home.hello'))}</h2><span class="muted">${esc(prog.length ? t('home.continueSub') : t('home.startSub'))}</span></div>`;
@@ -515,9 +591,13 @@ function renderHome() {
   const rest = list.filter((c) => !shown.has(c.id));
   const recent = (rest.length ? rest : list).slice(0, 8);
   html += `<div class="dh-shelf"><div class="sec-head"><h2>${esc(t('home.yourCourses'))}</h2><a data-go="courses">${esc(t('home.seeAll', { n: list.length }))} ${I.chevR}</a></div>${scanNote()}`;
-  html += recent.length ? `<div class="dh-row wide">${recent.map(courseCard).join('')}</div>` : (state.scan ? '' : emptyCourses());
+  html += recent.length ? `<div class="dh-row wide">${recent.map(courseCard).join('')}</div>` : (state.scan || mediaList.length ? '' : emptyCourses());
   html += '</div>';
+  if (mediaList.length) {
+    html += `<div class="dh-shelf"><div class="sec-head"><h2>${esc(t('home.media'))}</h2><a id="homeMediaAll">${esc(t('home.seeAll', { n: mediaList.length }))} ${I.chevR}</a></div><div class="dh-row wide">${mediaList.slice(0, 8).map(courseCard).join('')}</div></div>`;
+  }
   $('#content').innerHTML = html;
+  if ($('#homeMediaAll')) $('#homeMediaAll').onclick = () => { state.tab = 'media'; go('courses'); };
   bindCards();
   $$('.dh-hero', $('#content')).forEach((el) => el.onclick = () => openCourse(el.dataset.id));
   bindDismiss($('#content'));
@@ -532,6 +612,7 @@ const TABS = [
   ['doing', 'tab.doing', (c, p) => p.started && p.pct < 100],
   ['new', 'tab.new', (c, p) => !p.started],
   ['done', 'tab.done', (c, p) => p.pct === 100],
+  ['media', 'tab.media', (c) => isMedia(c)],
   ['tg', null, (c) => c.source !== 'drive'],
   ['drive', null, (c) => c.source === 'drive'],
 ];
@@ -573,6 +654,11 @@ async function renderAccount() {
        ${up ? `<span class="pw"><input id="accPass2" type="password" placeholder="${esc(t('acc.pass2'))}" autocomplete="new-password">${eyeBtn('accPass2')}</span>` : ''}
        <div id="accErr" class="error"></div><div id="accOk" class="ok-note"></div>
        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" id="accGo">${esc(t(up ? 'acc.create' : 'acc.signin'))}</button><button class="btn" id="accMode">${esc(t(up ? 'acc.have' : 'acc.create'))}</button>${up ? '' : `<button class="btn link" id="accForgot">${esc(t('acc.forgot'))}</button>`}</div></div>`) + '</div>';
+  $('#content').insertAdjacentHTML('beforeend', `<div class="card acc-card" style="margin-top:16px"><p class="muted" style="margin-top:0">${esc(t('acc.tmdbLabel'))}</p><div class="row" style="gap:8px"><input id="accTmdb" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(t('acc.tmdbPh'))}" style="flex:1"><button class="btn" id="accTmdbSave">${esc(t('acc.tmdbSave'))}</button></div></div>`);
+  api.tmdbHas().then((h) => { if (h && $('#accTmdb')) $('#accTmdb').placeholder = '••••••••••••'; }).catch(() => {});
+  $('#accTmdbSave').onclick = async () => {
+    try { await api.tmdbSetKey($('#accTmdb').value.trim()); $('#accTmdb').value = ''; if (window.TMDB) await window.TMDB.init(); toast(t('acc.tmdbSaved')); renderAccount(); } catch (e) { toast(t('acc.err', { msg: e.message }), 6000); }
+  };
   const run = async (btn, fn) => {
     btn.disabled = true;
     try { await fn(); toast(t('acc.ok')); await loadAfterSync(); }
@@ -642,17 +728,28 @@ async function loadAfterSync() {
 // ---------- Libraries (movie/series channels without a course index)
 function renderLibrary() {
   const chans = state.courses.filter((c) => c.source !== 'drive');
-  const rows = chans.slice().sort((a, b) => a.title.localeCompare(b.title, LANG)).map((c) => `<div class="lib-row"><span class="lib-av" style="background:${colorFor(c.title)}">${esc(initials(courseTitle(c)))}</span><span class="lib-name">${esc(nice(c.title))}</span><label class="check"><input type="checkbox" data-lib="${esc(c.id)}" ${c.library ? 'checked' : ''}> <span>${esc(t('lib.asLibrary'))}</span></label><select class="lib-kind" data-kind="${esc(c.id)}" aria-label="${esc(t('kind.label'))}">${[['', 'kind.none'], ['comic', 'comics.label'], ['book', 'kind.book'], ['news', 'kind.news'], ['deals', 'kind.deals'], ['recipes', 'kind.recipes'], ['jobs', 'kind.jobs'], ['photos', 'kind.photos'], ['audio', 'kind.audio']].map(([v, k]) => `<option value="${v}" ${(c.reading === 'book' ? 'book' : ['comic', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio'].includes(c.kind) ? c.kind : '') === v ? 'selected' : ''}>${esc(t(k))}</option>`).join('')}</select></div>`).join('');
+  const rows = chans.slice().sort((a, b) => a.title.localeCompare(b.title, LANG)).map((c) => `<div class="lib-row"><span class="lib-av" style="background:${colorFor(c.title)}">${esc(initials(courseTitle(c)))}</span><span class="lib-name">${esc(nice(c.title))}</span><label class="check"><input type="checkbox" data-lib="${esc(c.id)}" ${c.library ? 'checked' : ''}> <span>${esc(t('lib.asLibrary'))}</span></label><label class="check"><input type="checkbox" data-hide="${esc(c.id)}" ${c.hidden ? 'checked' : ''}> <span>${esc(t('lib.hide'))}</span></label><select class="lib-kind" data-kind="${esc(c.id)}" aria-label="${esc(t('kind.label'))}">${[['', 'kind.none'], ['movie', 'kind.movie'], ['series', 'kind.series'], ['anime', 'kind.anime'], ['video', 'kind.video'], ['sports', 'kind.sports'], ['comic', 'comics.label'], ['book', 'kind.book'], ['news', 'kind.news'], ['deals', 'kind.deals'], ['recipes', 'kind.recipes'], ['jobs', 'kind.jobs'], ['photos', 'kind.photos'], ['audio', 'kind.audio']].map(([v, k]) => `<option value="${v}" ${(c.reading === 'book' ? 'book' : [...MEDIA_KINDS, 'comic', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio'].includes(c.kind) ? c.kind : '') === v ? 'selected' : ''}>${esc(t(k))}</option>`).join('')}</select></div>`).join('');
   $('#content').innerHTML = `<p class="muted">${esc(t('lib.help'))}</p><div class="lib-list">${rows || `<div class="empty">${esc(t('lib.empty'))}</div>`}</div>`;
   $$('#content [data-kind]').forEach((el) => el.onchange = async () => {
     await api.setKind(el.dataset.kind, el.value || 'course');
     state.courses = await api.listCourses();
     renderLibrary();
   });
+  $$('#content [data-hide]').forEach((el) => el.onchange = async () => {
+    await api.setHidden(el.dataset.hide, el.checked);
+    const c = state.courses.find((x) => x.id === el.dataset.hide);
+    if (c) c.hidden = el.checked;
+  });
+  // Marcar como biblioteca = tipo de mídia (filmes/vídeos); desmarcar = canal comum. Uma escolha explícita de tipo vale mais
+  // que a marca antiga, então confere o resultado e ajusta o tipo se for preciso.
   $$('#content [data-lib]').forEach((el) => el.onchange = async () => {
-    await api.setLibrary(el.dataset.lib, el.checked);
-    const c = state.courses.find((x) => x.id === el.dataset.lib);
-    if (c) { c.library = el.checked; c.index = el.checked ? true : null; c.count = null; }
+    const id = el.dataset.lib, on = el.checked;
+    await api.setLibrary(id, on);
+    let list = await api.listCourses();
+    const c = list.find((x) => x.id === id);
+    if (c && !!c.library !== on) { await api.setKind(id, on ? 'video' : 'course'); list = await api.listCourses(); }
+    state.courses = list;
+    renderLibrary();
   });
 }
 
@@ -856,6 +953,7 @@ function moduleOf(l) { const v = state.view; return v.modules.find((m) => m.less
 
 function renderCourse() {
   const v = state.view; const c = v.course;
+  v._ffHtml = ''; // a barra de filtros de filmes é recriada junto com a página
   $('#content').innerHTML = `
     <div class="crumb"><a data-go="courses">${esc(t('nav.courses'))}</a>${I.chevR}<span>${esc(courseTitle(c))}</span></div>
     <div class="course">
@@ -879,7 +977,8 @@ function renderCourse() {
         <div class="ol-head">
           <div class="r"><h3>${esc(t('ol.title'))}</h3><span id="olCount"></span></div>
           <div class="thin"><i id="olBar"></i></div>
-          <div class="filters"><span class="chip ${v.filter === 'all' ? 'on' : ''}" data-f="all">${esc(t('ol.all'))}</span><span class="chip ${v.filter === 'todo' ? 'on' : ''}" data-f="todo">${esc(t('ol.todo'))}</span><span class="chip" id="chipExpand">${esc(t('ol.expand'))}</span></div>
+          <div class="filters"><span class="chip ${v.filter === 'all' ? 'on' : ''}" data-f="all">${esc(t('ol.all'))}</span><span class="chip ${v.filter === 'todo' ? 'on' : ''}" data-f="todo">${esc(t('ol.todo'))}</span><span class="chip" id="chipExpand">${esc(t('ol.expand'))}</span><span class="chip" id="chipDlAll" title="${esc(t('dl.get'))}">${I.dl} ${esc(t('dl.all'))}</span></div>
+          <div class="film-filters" id="filmFilters"></div>
         </div>
         <div class="ol-list" id="olList"></div>
       </div>
@@ -903,6 +1002,13 @@ function renderCourse() {
     } catch { toast(t('course.pipErr')); }
   };
   $$('.ol-head .chip[data-f]').forEach((ch) => ch.onclick = () => { v.filter = ch.dataset.f; $$('.ol-head .chip[data-f]').forEach((x) => x.classList.toggle('on', x === ch)); renderOutline(); });
+  $('#chipDlAll').onclick = downloadAllVisible;
+  $('#filmFilters').onchange = (e) => {
+    const k = e.target.dataset && e.target.dataset.ff; if (!k) return;
+    v.ff = { ...(v.ff || { sort: 'new' }), [k]: e.target.value };
+    if (k === 'sort' && !e.target.value) v.ff.sort = 'new';
+    renderOutline();
+  };
   $('#chipExpand').onclick = () => {
     const all = v.open.size >= v.modules.length;
     v.open = all ? new Set([moduleOf(curLesson()).key]) : new Set(v.modules.map((m) => m.key));
@@ -935,13 +1041,20 @@ function renderOutline() {
   const multi = v.modules.length > 1;
   let html = '';
   let lastCat = null;
+  // Canais de filmes: capa, nota e sinopse do TMDB, filtros e ordenação (como no celular).
+  const film = isFilmKind(v.course.kind) && v.course.source !== 'drive';
+  const tmdbOf = (l) => (film && window.TMDB ? window.TMDB.info(l, lessonInfo(l).year) : null);
+  v.ff ||= { sort: 'new' };
+  const ffActive = film && !!(v.ff.lang || v.ff.q || v.ff.year || v.ff.genre);
+  const shown = [];
   for (const m of v.modules) {
     let ls = m.lessons;
     if (v.filter === 'todo') ls = ls.filter((l) => !isDone(l));
+    if (film) ls = sortFilms(filterFilms(ls, v.ff, tmdbOf), v.ff.sort, tmdbOf);
     // Search finds lessons by title and whole modules by name.
     const modHit = q && (m.title.toLowerCase().includes(q) || m.cat.toLowerCase().includes(q));
     if (q && !modHit) ls = ls.filter((l) => nice(l.title).toLowerCase().includes(q));
-    if (!ls.length && (v.filter === 'todo' || q)) continue;
+    if (!ls.length && (v.filter === 'todo' || q || ffActive)) continue;
     const done = m.lessons.filter(isDone).length;
     const open = !multi || (q && !modHit) || v.open.has(m.key);
     const mp = Math.round((done / m.lessons.length) * 100);
@@ -959,9 +1072,13 @@ function renderOutline() {
         let head = '';
         if (l.sub && l.sub !== lastSub) { head = `<div class="mod-sub">${esc(nice(l.sub))}</div>`; lastSub = l.sub; }
         const active = l.id === v.current;
+        shown.push(l);
+        const ti = tmdbOf(l);
+        const meta = film ? filmMeta(l, ti, tmdbOf) : '';
+        const st = ti && ti.p ? `<div class="st poster"><img alt="" loading="lazy" src="${esc(window.TMDB.posterUrl(ti.p))}"></div>` : `<div class="st">${p.done ? I.check : l.blocked ? I.lock : active ? I.play : I.dot}</div>`;
         return head + `<div class="lesson ${active ? 'active' : ''} ${p.done ? 'done' : ''} ${l.blocked ? 'locked' : ''}" data-id="${esc(l.id)}" ${l.blocked ? `title="${esc(t('ol.blockedTitle'))}"` : ''}>
-          <div class="st">${p.done ? I.check : l.blocked ? I.lock : active ? I.play : I.dot}</div>
-          <div class="lt"><b>${esc(nice(l.title))}</b><small>${l.blocked ? esc(t('ol.blocked')) : fmtDur(l.duration)}${part > 2 ? `<span class="mini"><i style="width:${part}%"></i></span>` : ''}</small></div>${favBtn('l:' + (l.courseId || v.course.id) + ':' + l.id)}</div>`;
+          ${st}
+          <div class="lt"><b>${esc(nice(l.title))}</b>${meta ? `<small class="fmeta">${esc(meta)}</small>` : ''}${ti && ti.o ? `<small class="syn">${esc(ti.o)}</small>` : ''}<small>${l.blocked ? esc(t('ol.blocked')) : fmtDur(l.duration)}${part > 2 ? `<span class="mini"><i style="width:${part}%"></i></span>` : ''}${dlBadge(l, v.course)}</small></div>${l.blocked ? '' : dlBtn(l, v.course)}${favBtn('l:' + (l.courseId || v.course.id) + ':' + l.id)}</div>`;
       }).join('') + '</div>';
     }
     html += '</div>';
@@ -973,6 +1090,31 @@ function renderOutline() {
     renderOutline();
   });
   $$('#olList .lesson').forEach((el) => el.onclick = () => playLesson(lessonIdOf(el.dataset.id), true));
+  v._visible = shown;
+  if (film) {
+    renderFilmFilters(tmdbOf);
+    if (window.TMDB) window.TMDB.enrich(shown.slice(0, 60), (l) => lessonInfo(l).year, () => { clearTimeout(v._tmT); v._tmT = setTimeout(() => { if (state.view === v) { renderOutline(); if (v.tab === 'overview') renderTab(); } }, 400); });
+  }
+}
+
+const filmMeta = (l, ti, tmdbOf) => [ti && ti.r ? '★ ' + ti.r : '', (ti && ti.y) || l.year || lessonInfo(l).year || '', genresOf(l, tmdbOf).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+
+function renderFilmFilters(tmdbOf) {
+  const el = $('#filmFilters'); const v = state.view; if (!el || !v) return;
+  const f = v.ff || { sort: 'new' };
+  const has = !!(window.TMDB && window.TMDB.has);
+  const sel = (k, label, opts, cur) => `<select data-ff="${k}" aria-label="${esc(label)}"><option value="">${esc(label)}</option>${opts.map(([val, name]) => `<option value="${esc(val)}" ${String(cur) === String(val) ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>`;
+  const sorts = [['new', 'film.new'], ['old', 'film.old'], ['az', 'film.az'], ['year', 'film.year'], ...(has ? [['rate', 'film.rate']] : []), ['dur', 'film.dur'], ['size', 'film.size']];
+  const genres = allGenres(v.lessons, tmdbOf);
+  const years = yearsOf(v.lessons);
+  const html = `<select data-ff="sort" aria-label="${esc(t('film.sort'))}">${sorts.map(([val, k]) => `<option value="${val}" ${f.sort === val ? 'selected' : ''}>${esc(t(k))}</option>`).join('')}</select>`
+    + sel('lang', t('film.lang'), [['dub', t('film.dub')], ['leg', t('film.leg')]], f.lang)
+    + sel('q', t('film.quality'), [['4k', '4K'], ['1080', '1080p'], ['720', '720p'], ['sd', 'SD']], f.q)
+    + (genres.length ? sel('genre', t('film.genre'), genres.map((g) => [g, g]), f.genre) : '')
+    + (years.length ? sel('year', t('film.anyYear'), years.map((y) => [String(y), String(y)]), f.year) : '')
+    + (has ? '' : `<p class="muted tiny film-note">${esc(t('film.noTmdb'))}</p>`)
+    + (v._visible && !v._visible.length ? `<p class="muted tiny film-note">${esc(t('film.none'))}</p>` : '');
+  if (html !== v._ffHtml) { v._ffHtml = html; el.innerHTML = html; }
 }
 
 const prefetched = new Set();
@@ -1041,7 +1183,11 @@ async function renderTab() {
   const body = $('#tabbody');
   if (v.tab === 'overview') {
     const m = moduleOf(l);
-    body.innerHTML = `<div class="desc">${esc(l.caption || t('over.noDesc'))}</div>
+    const film = isFilmKind(v.course.kind) && v.course.source !== 'drive';
+    const tmdbOf = (x) => (film && window.TMDB ? window.TMDB.info(x, lessonInfo(x).year) : null);
+    const ti = tmdbOf(l);
+    const filmHead = ti ? `<div class="film-ov">${ti.p ? `<img alt="" src="${esc(window.TMDB.posterUrl(ti.p, 'w185'))}">` : ''}<div><div class="fmeta">${esc(filmMeta(l, ti, tmdbOf))}</div>${ti.o ? `<p>${esc(ti.o)}</p>` : ''}</div></div>` : '';
+    body.innerHTML = `${filmHead}<div class="desc">${esc(l.caption || t('over.noDesc'))}</div>
       <div class="meta-line">${m && v.modules.length > 1 ? `<span>${esc(t('over.module', { num: m.num, title: m.title }))}</span>` : ''}${l.duration ? `<span>${esc(t('over.duration', { d: fmtDur(l.duration) }))}</span>` : ''}${l.date ? `<span>${esc(t('over.published', { date: new Date(l.date * 1000).toLocaleDateString(LANG) }))}</span>` : ''}${l.size ? `<span>${fmtSize(l.size)}</span>` : ''}</div>`;
   } else if (v.tab === 'notes') {
     const note = await api.getNote(l.courseId, String(l.id));
@@ -1064,7 +1210,7 @@ async function renderTab() {
       b.disabled = false;
     });
   } else {
-    body.innerHTML = `<div class="row" style="flex-wrap:wrap"><button class="btn" id="btnDl">${esc(t('more.downloadVideo'))}</button><button class="btn" id="btnRefresh">${esc(t('more.refresh'))}</button>
+    body.innerHTML = `<div class="row" style="flex-wrap:wrap">${l.blocked ? '' : dlBtn(l, v.course, true)}<button class="btn" id="btnDl">${esc(t('more.downloadVideo'))}</button><button class="btn" id="btnRefresh">${esc(t('more.refresh'))}</button>
       <label class="check" style="margin-left:8px">${esc(t('more.order'))} <select id="selSort"><option value="chrono">${esc(t('more.orderIndex'))}</option><option value="natural">${esc(t('more.orderTitle'))}</option></select></label></div>
       <p class="muted tiny" style="margin-top:16px">${esc(t('more.shortcuts'))}</p>`;
     $('#selSort').value = state.settings.sort === 'natural' ? 'natural' : 'chrono';
@@ -1278,6 +1424,197 @@ function step(dir, autoplay = true) {
   const v = state.view; const i = v.lessons.findIndex((l) => l.id === v.current);
   const n = v.lessons[i + dir];
   if (n) playLesson(n.id, autoplay); else if (dir > 0) toast(t('toast.end'));
+}
+
+
+// ---------- baixar para assistir offline
+// Quem baixa é o processo principal (pedaço a pedaço, retoma de onde parou); aqui ficam o botão, o aviso "Baixado" e a tela de armazenamento.
+const DL_ICON = {
+  dl: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  ok: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>',
+  wait: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  err: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="16.5" r=".6" fill="currentColor"/></svg>',
+};
+const dlKeyOf = (cid, id) => cid + ':' + id;
+const dlOf = (cid, id) => state.dl[dlKeyOf(cid, id)] || null;
+const dlPct = (e) => (e && e.size ? Math.min(99, Math.floor(((e.got || 0) / e.size) * 100)) : 0);
+function dlErrText(code) {
+  return ({ DL_SPACE: t('dl.space'), DL_PERM: t('dl.perm'), DL_DISK: t('dl.disk'), DL_INCOMPLETE: t('dl.incomplete') })[code] || code || t('dl.err');
+}
+function dlState(e) {
+  if (!e) return { cls: '', icon: DL_ICON.dl, label: t('dl.get') };
+  if (e.st === 'done') return { cls: 'done', icon: DL_ICON.ok, label: t('dl.done') };
+  if (e.st === 'run') {
+    const pct = dlPct(e), c = 2 * Math.PI * 9;
+    return { cls: 'run', icon: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke-opacity=".25"/><circle cx="12" cy="12" r="9" fill="none" stroke-dasharray="${(c * pct / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 12 12)"/></svg>`, label: t('dl.running', { pct }) };
+  }
+  if (e.st === 'err') return { cls: 'err', icon: DL_ICON.err, label: dlErrText(e.err) };
+  return { cls: 'queued', icon: DL_ICON.wait, label: t(e.st === 'paused' ? 'dl.paused' : 'dl.queued') };
+}
+function dlBtn(l, course, withLabel) {
+  const cid = String(l.courseId || course.id);
+  const s = dlState(dlOf(cid, l.id));
+  return `<button type="button" class="dl-btn ${withLabel ? 'btn ' : ''}${s.cls}" data-dl-cid="${esc(cid)}" data-dl-id="${esc(l.id)}" data-dl-lbl="${withLabel ? 1 : 0}" title="${esc(s.label)}" aria-label="${esc(s.label)}">${s.icon}${withLabel ? `<span>${esc(s.label)}</span>` : ''}</button>`;
+}
+function dlBadge(l, course) {
+  const e = dlOf(String(l.courseId || course.id), l.id);
+  return e && e.st === 'done' ? `<span class="dl-badge">${esc(t('dl.done'))}</span>` : '';
+}
+function dlItem(l, course) {
+  return { cid: String(l.courseId || course.id), id: l.id, kind: 'video', title: nice(l.title), course: courseTitle(course), size: l.size || 0 };
+}
+async function loadDownloads() {
+  try {
+    const list = await api.dlList();
+    state.dl = Object.fromEntries(list.map((e) => [e.key, e]));
+  } catch { /* sem downloads */ }
+  const v = state.view;
+  if (v && v.type === 'course') renderOutline(); else if (v && v.type === 'downloads') renderDownloads();
+}
+async function dlRequest(items) {
+  items = items.filter((it) => { const e = dlOf(it.cid, it.id); return !e || e.st === 'err' || e.st === 'paused'; });
+  if (!items.length) return false;
+  try {
+    const list = await api.dlAdd(items);
+    state.dl = Object.fromEntries(list.map((e) => [e.key, e]));
+    toast(t('dl.queuedToast'));
+    paintDl();
+    return true;
+  } catch (e) { toast(e.message, 6000); return false; }
+}
+async function dlRemove(key) {
+  try { const list = await api.dlRemove(key); state.dl = Object.fromEntries(list.map((e) => [e.key, e])); } catch (e) { toast(e.message, 5000); }
+  paintDl(true);
+}
+// Atualiza só os botões e avisos na tela (o download anda várias vezes por segundo).
+function paintDl(full) {
+  const v = state.view;
+  $$('[data-dl-cid]').forEach((el) => {
+    const s = dlState(dlOf(el.dataset.dlCid, el.dataset.dlId));
+    const lbl = el.dataset.dlLbl === '1';
+    el.className = 'dl-btn ' + (lbl ? 'btn ' : '') + s.cls;
+    el.title = s.label; el.setAttribute('aria-label', s.label);
+    el.innerHTML = s.icon + (lbl ? `<span>${esc(s.label)}</span>` : '');
+  });
+  if (v && v.type === 'course') {
+    $$('#olList .lesson').forEach((row) => {
+      const e = dlOf(String(v.course.id), lessonIdOf(row.dataset.id));
+      const small = $('.lt small:last-child', row); if (!small) return;
+      const b = $('.dl-badge', small), done = e && e.st === 'done';
+      if (done && !b) small.insertAdjacentHTML('beforeend', `<span class="dl-badge">${esc(t('dl.done'))}</span>`);
+      else if (!done && b) b.remove();
+    });
+  }
+  if (v && v.type === 'downloads' && full) renderDownloads();
+}
+function onDlUpdate(ev) {
+  const prev = state.dl[ev.key];
+  if (ev.entry) state.dl[ev.key] = { key: ev.key, ...ev.entry }; else delete state.dl[ev.key];
+  const v = state.view;
+  const changed = !prev || !ev.entry || prev.st !== ev.entry.st || prev.err !== ev.entry.err;
+  if (ev.entry && ev.entry.st === 'err') toast(`${ev.entry.title}: ${dlErrText(ev.entry.err)}`, 8000);
+  if (v && v.type === 'downloads' && !changed) { // só andou: atualiza a barra da linha, sem refazer a tela
+    const row = $(`[data-dlrow="${CSS.escape(ev.key)}"]`);
+    if (row) { const pct = dlPct(ev.entry); $('.thin i', row).style.width = pct + '%'; $('.dl-st', row).textContent = t('dl.running', { pct }); return; }
+  }
+  paintDl(true);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-dl-cid]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const v = state.view; if (!v || v.type !== 'course') return;
+  const cid = b.dataset.dlCid, id = b.dataset.dlId;
+  const l = v.lessons.find((x) => String(x.id) === id && String(x.courseId || v.course.id) === cid) || v.lessons.find((x) => String(x.id) === id);
+  const en = dlOf(cid, l ? l.id : id);
+  const title = l ? nice(l.title) : (en && en.title) || '';
+  if (!en || en.st === 'err' || en.st === 'paused') { if (l) dlRequest([dlItem(l, v.course)]); }
+  else if (en.st === 'done') { if (confirm(t('dl.confirmDelete', { title }))) dlRemove(en.key); }
+  else if (confirm(t('dl.confirmCancel', { title }))) dlRemove(en.key);
+}, true);
+
+// "Baixar todos": a lista que está na tela (já filtrada), pulando o que já foi baixado ou está na fila.
+async function downloadAllVisible() {
+  const v = state.view; if (!v || v.type !== 'course') return;
+  const items = (v._visible || []).filter((l) => !l.blocked).map((l) => dlItem(l, v.course)).filter((it) => { const e = dlOf(it.cid, it.id); return !e || e.st === 'err' || e.st === 'paused'; });
+  if (!items.length) return toast(t('dl.allHave'), 5000);
+  const size = items.reduce((n, it) => n + (it.size || 0), 0);
+  if (!confirm(t('dl.allAsk', { n: items.length, size: size ? fmtSize(size) : '?' }))) return;
+  dlRequest(items);
+}
+
+// Tela "Downloads e armazenamento": o que está salvo, espaço usado e livre, apagar um ou todos.
+async function renderDownloads() {
+  const v = state.view; if (!v || v.type !== 'downloads') return;
+  try { v.space = await api.dlSpace(); } catch { v.space = v.space || {}; }
+  if (state.view !== v) return;
+  const sp = v.space || {};
+  const all = Object.values(state.dl).sort((a, b) => ((a.st === 'done') - (b.st === 'done')) || ((b.at || 0) - (a.at || 0)));
+  const pend = all.filter((e) => e.st !== 'done'), done = all.filter((e) => e.st === 'done');
+  const row = (e) => {
+    const pct = e.st === 'done' ? 100 : dlPct(e);
+    const stTxt = e.st === 'done' ? fmtSize(e.size) : e.st === 'run' ? t('dl.running', { pct }) : e.st === 'err' ? dlErrText(e.err) : t(e.st === 'paused' ? 'dl.paused' : 'dl.queued');
+    const acts = e.st === 'done'
+      ? `<button class="btn small primary" data-dla="play" data-k="${esc(e.key)}">${esc(t('dl.play'))}</button><button class="btn small" data-dla="del" data-k="${esc(e.key)}">${esc(t('dl.delete'))}</button>`
+      : e.st === 'err' || e.st === 'paused'
+        ? `<button class="btn small primary" data-dla="retry" data-k="${esc(e.key)}">${esc(t('dl.retry'))}</button><button class="btn small" data-dla="del" data-k="${esc(e.key)}">${esc(t('dl.cancel'))}</button>`
+        : `<button class="btn small" data-dla="del" data-k="${esc(e.key)}">${esc(t('dl.cancel'))}</button>`;
+    return `<div class="dl-row" data-dlrow="${esc(e.key)}"><span class="ico">${e.kind === 'audio' ? '🎧' : '🎬'}</span><div class="ft"><b>${esc(e.title)}</b><small class="muted">${esc(e.course)} · <span class="dl-st${e.st === 'err' ? ' error' : ''}">${esc(stTxt)}</span></small>${e.st === 'done' ? '' : `<div class="thin"><i style="width:${pct}%"></i></div>`}</div>${acts}</div>`;
+  };
+  $('#content').innerHTML = `<div class="dl-wrap">
+    <div class="card dl-head"><div><b>${esc(t('dl.used', { used: fmtSize(sp.used || 0) || '0 KB' }))}</b>${sp.free != null ? `<div class="muted">${esc(t('dl.free', { free: fmtSize(sp.free) }))}</div>` : ''}<div class="muted tiny">${esc(t('dl.folder', { dir: sp.dir || '' }))}</div></div>
+      <div class="row"><button class="btn small" id="dlOpen">${esc(t('dl.openFolder'))}</button>${all.length ? `<button class="btn small" id="dlAll" style="color:#e5484d">${esc(t('dl.deleteAll'))}</button>` : ''}</div></div>
+    ${pend.length ? `<div class="sec-head"><h2>${esc(t('dl.pending'))}</h2></div><div class="files">${pend.map(row).join('')}</div>` : ''}
+    ${done.length ? `<div class="sec-head"><h2>${esc(t('dl.saved'))}</h2></div><div class="files">${done.map(row).join('')}</div>` : ''}
+    ${all.length ? '' : `<div class="empty">${esc(t('dl.empty'))}</div>`}</div>`;
+  $('#dlOpen').onclick = () => api.dlOpenFolder().catch((e) => toast(e.message, 5000));
+  if ($('#dlAll')) $('#dlAll').onclick = async () => { if (!confirm(t('dl.confirmAll'))) return; try { const list = await api.dlRemoveAll(); state.dl = Object.fromEntries(list.map((e) => [e.key, e])); } catch (e) { toast(e.message, 5000); } renderDownloads(); };
+  $$('#content [data-dla]').forEach((b) => b.onclick = async () => {
+    const e = state.dl[b.dataset.k]; if (!e) return;
+    const a = b.dataset.dla;
+    if (a === 'del') {
+      if (e.st === 'done' ? confirm(t('dl.confirmDelete', { title: e.title })) : confirm(t('dl.confirmCancel', { title: e.title }))) await dlRemove(e.key);
+    } else if (a === 'retry') { try { const list = await api.dlRetry(e.key); state.dl = Object.fromEntries(list.map((x) => [x.key, x])); } catch (x) { toast(x.message, 5000); } renderDownloads(); }
+    else if (a === 'play') { if (state.courses.some((c) => c.id === e.cid)) openCourse(e.cid, e.id); else toast(t('dl.noChannel'), 6000); }
+  });
+}
+
+// ---------- favoritos: canais e aulas marcados com o coração
+async function renderFavorites() {
+  const v = state.view; if (!v || v.type !== 'favorites') return;
+  const g = groupFavs(state.favs);
+  const q = state.query.trim().toLowerCase();
+  const byId = new Map(state.courses.map((c) => [String(c.id), c]));
+  const chans = g.channels.map((id) => byId.get(id)).filter((c) => c && matchesQuery(c)).sort((a, b) => courseTitle(a).localeCompare(courseTitle(b), LANG));
+  const lessonCourses = Object.keys(g.lessons).map((id) => byId.get(id)).filter(Boolean);
+  const token = (v.token = {});
+  $('#content').innerHTML = `<div class="fav-wrap">
+    ${chans.length ? `<div class="sec-head"><h2>${esc(t('favs.channels'))}</h2></div><div class="cgrid">${chans.map(courseCard).join('')}</div>` : ''}
+    <div id="favLessons">${lessonCourses.length ? `<div class="sec-head"><h2>${esc(t('favs.lessons'))}</h2></div><div class="scan-note"><span class="spinner"></span>${esc(t('favs.loading'))}</div>` : ''}</div>
+    ${!chans.length && !lessonCourses.length ? `<div class="empty">${esc(t('favs.empty'))}</div>` : ''}</div>`;
+  bindCards();
+  // As aulas vêm do cache dos canais (uma por canal); a lista aparece conforme chegam.
+  const blocks = new Map();
+  let next = 0;
+  const paint = () => {
+    const box = $('#favLessons'); if (!box || v.token !== token) return;
+    const html = lessonCourses.map((c) => blocks.get(c.id)).filter(Boolean).join('');
+    box.innerHTML = html ? `<div class="sec-head"><h2>${esc(t('favs.lessons'))}</h2></div>${html}` : (blocks.size >= lessonCourses.length && !chans.length ? `<div class="empty">${esc(t('favs.empty'))}</div>` : '');
+    $$('#favLessons [data-flc]').forEach((el) => el.onclick = () => openCourse(el.dataset.flc, el.dataset.fll));
+  };
+  const worker = async () => {
+    while (next < lessonCourses.length && v.token === token) {
+      const c = lessonCourses[next++];
+      let lessons = [];
+      try { lessons = await api.getLessons(c.id, false); } catch { /* canal indisponível */ }
+      const ids = new Set(g.lessons[c.id].map(String));
+      const rows = lessons.filter((l) => ids.has(String(l.id)) && (!q || nice(l.title).toLowerCase().includes(q) || courseTitle(c).toLowerCase().includes(q)));
+      blocks.set(c.id, rows.length ? `<div class="fav-group"><div class="fav-ch">${esc(courseTitle(c))}</div>${rows.map((l) => `<div class="fav-lesson" data-flc="${esc(c.id)}" data-fll="${esc(l.id)}"><div class="fl-t"><b>${esc(nice(l.title))}</b><small class="muted">${esc(fmtDur(l.duration))}</small></div>${favBtn('l:' + (l.courseId || c.id) + ':' + l.id)}</div>`).join('')}</div>` : '');
+      paint();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (v.token === token) paint();
 }
 
 // ---------- keyboard shortcuts

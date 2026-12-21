@@ -6,9 +6,20 @@ const { DLNA_FEATURES } = require('./cast');
 
 const OPEN_RANGE_CAP = 16 * 1024 * 1024;
 
+// Fonte "arquivo no disco" com a mesma interface de Telegram/Drive (getMediaInfo + streamRange).
+function localSource({ file, size, mime }) {
+  return {
+    async getMediaInfo() { return { size, mime }; },
+    async *streamRange(_c, _id, start, end) {
+      const rs = fs.createReadStream(file, { start, end, highWaterMark: 256 * 1024 });
+      try { for await (const chunk of rs) yield chunk; } finally { rs.destroy(); }
+    },
+  };
+}
+
 // Servidor HTTP local (127.0.0.1) que serve os vídeos (Telegram e Google Drive) com suporte a Range,
 // permitindo usar <video> normalmente (buscar/seek, retomar) sem baixar o arquivo inteiro.
-function createMediaServer(tg, drive) {
+function createMediaServer(tg, drive, downloads) {
   const token = crypto.randomBytes(16).toString('hex');
   let port = 0;
 
@@ -35,6 +46,11 @@ function createMediaServer(tg, drive) {
       req.lan = !!lanInfo;
       const courseId = decodeURIComponent(parts[2] || '');
 
+      // Aula já baixada: toca o arquivo do disco (com Range), sem precisar do Telegram/Drive nem da internet.
+      if (kind === 'v' && downloads) {
+        const local = downloads.local(courseId, decodeURIComponent(parts[3] || ''));
+        if (local) return await serveVideo(localSource(local), req, res, courseId, 0);
+      }
       if (drive && isDriveId(courseId)) {
         const fileId = decodeURIComponent(parts[3] || '');
         if (kind === 'v') return await serveVideo(drive, req, res, courseId, fileId);

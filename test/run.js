@@ -1529,3 +1529,110 @@ ok('remoto: documentos no Firestore ficam dentro da conta Lectern; sem conta nad
     assert.ok(calls.every((c) => c.auth && /^users\/u[12]\/(tvs|tvcmd)(\/|\?)/.test(c.path)), 'tudo autenticado e dentro de users/{uid}');
   } finally { global.fetch = realFetch; }
 });
+
+// ---- Desktop: favoritos, filmes (filtros/ordenação), baixar para ver offline
+const ML = require('../renderer/media-logic');
+
+ok('favoritos: chaves c:/l: viram canais e aulas (id do Drive tem ":")', () => {
+  assert.deepStrictEqual(ML.parseFavKey('c:123'), { type: 'c', courseId: '123' });
+  assert.deepStrictEqual(ML.parseFavKey('l:123:45'), { type: 'l', courseId: '123', lessonId: '45' });
+  assert.deepStrictEqual(ML.parseFavKey('l:gd:abc:xyz'), { type: 'l', courseId: 'gd:abc', lessonId: 'xyz' });
+  assert.strictEqual(ML.parseFavKey('m:1:2'), null);
+  assert.strictEqual(ML.parseFavKey('l:123'), null);
+  assert.deepStrictEqual(ML.groupFavs({ 'c:1': 1, 'l:1:7': 1, 'l:1:8': 1, 'l:2:3': 1, 'x': 1 }), { channels: ['1'], lessons: { 1: ['7', '8'], 2: ['3'] } });
+});
+
+ok('filmes: ano, idioma e qualidade; filtros e ordenação como no celular', () => {
+  assert.strictEqual(ML.cleanName('Matrix (1999) Dublado 1080p'), 'Matrix');
+  const L = (id, title, extra = {}) => ({ id, title, duration: 100 + id, size: 10 * id, ...extra });
+  const list = [L(1, 'Alfa 2001 Dublado 720p', { h: 720 }), L(2, 'Beta 2015 Legendado 4K'), L(3, 'Gama 2010 Dublado 1080p', { genres: ['Drama'] })];
+  assert.deepStrictEqual(ML.lessonInfo(list[0]), { year: 2001, lang: 'dub', q: '720' });
+  assert.deepStrictEqual(ML.lessonInfo(list[1]), { year: 2015, lang: 'leg', q: '4k' });
+  const tm = (l) => ({ 1: { g: ['Ação'], r: 7 }, 2: { g: ['Drama'], r: 9 } })[l.id] || null;
+  const ids = (a) => a.map((l) => l.id);
+  assert.deepStrictEqual(ids(ML.filterFilms(list, { lang: 'dub' }, tm)), [1, 3]);
+  assert.deepStrictEqual(ids(ML.filterFilms(list, { q: '4k' }, tm)), [2]);
+  assert.deepStrictEqual(ids(ML.filterFilms(list, { year: '2010' }, tm)), [3]);
+  assert.deepStrictEqual(ids(ML.filterFilms(list, { genre: 'Drama' }, tm)), [2, 3], 'gênero vem do TMDB e do post do canal');
+  assert.deepStrictEqual(ids(ML.sortFilms(list, 'new', tm)), [3, 2, 1]);
+  assert.deepStrictEqual(ids(ML.sortFilms(list, 'old', tm)), [1, 2, 3]);
+  assert.deepStrictEqual(ids(ML.sortFilms(list, 'az', tm)), [1, 2, 3]);
+  assert.deepStrictEqual(ids(ML.sortFilms(list, 'year', tm)), [2, 3, 1]);
+  assert.deepStrictEqual(ids(ML.sortFilms(list, 'rate', tm)), [2, 1, 3]);
+  assert.deepStrictEqual(ML.yearsOf(list), [2015, 2010, 2001]);
+  assert.deepStrictEqual(ML.allGenres(list, tm), ['Ação', 'Drama']);
+  assert.ok(ML.isFilmKind('movie') && ML.isFilmKind('video') && !ML.isFilmKind('series'));
+});
+
+ok('downloads: nome seguro para o Windows', () => {
+  assert.strictEqual(ML.safeFileName('Aula 1: "Intro"/parte?'), 'Aula 1 Intro parte');
+  assert.strictEqual(ML.safeFileName('CON'), 'video');
+  assert.strictEqual(ML.safeFileName('...'), 'video');
+  assert.ok(ML.safeFileName('x'.repeat(300)).length <= 90);
+});
+
+ok('downloads: baixa em pedaços, toca do disco com Range, retoma, remove e explica erro de disco', async () => {
+  const { Downloads, diskError } = require('../src/downloads');
+  const dir = path.join(tmp, 'dl'), idxFile = path.join(tmp, 'dl-index.json');
+  const bytes = crypto.randomBytes(REQ * 3 + 1234);
+  const lastChunk = Math.floor((bytes.length - 1) / REQ);
+  const mkTg = (failAt = -1, code = 'EIO') => ({
+    async getMediaInfo() { return { size: bytes.length, mime: 'video/mp4' }; },
+    async *downloadChunks(cid, id, from = 0) {
+      for (let i = from; i <= lastChunk; i++) {
+        if (i === failAt) { const e = new Error('disco'); e.code = code; throw e; }
+        yield { i, buf: bytes.subarray(i * REQ, (i + 1) * REQ), size: bytes.length, chunk: REQ };
+      }
+    },
+  });
+  const until2 = async (fn) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > 5000) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 15)); } };
+  const events = [];
+  const tg = { cur: mkTg(2), getMediaInfo(...a) { return this.cur.getMediaInfo(...a); }, downloadChunks(...a) { return this.cur.downloadChunks(...a); } };
+  const d = new Downloads({ tg, drive: null, dir, indexFile: idxFile, send: (ev) => events.push(ev) });
+  d.add([{ cid: '99', id: 5, title: 'Aula: 1/2?', course: 'Curso', size: bytes.length }]);
+  await until2(() => d.get('99', 5) && d.get('99', 5).st === 'err');
+  assert.strictEqual(d.get('99', 5).err, 'DL_DISK');
+  assert.strictEqual(diskError({ code: 'ENOSPC' }), 'DL_SPACE');
+  assert.strictEqual(diskError({ code: 'EACCES' }), 'DL_PERM');
+  const part = path.join(dir, d.get('99', 5).file + '.part');
+  assert.ok(fs.existsSync(part), 'o que veio fica guardado');
+  assert.ok(!/[:?/"]/.test(d.get('99', 5).file));
+  // retoma do pedaço onde parou
+  tg.cur = mkTg(-1);
+  d.retry('99:5');
+  await until2(() => d.get('99', 5).st === 'done');
+  const e = d.get('99', 5), full = path.join(dir, e.file);
+  assert.ok(fs.readFileSync(full).equals(bytes), 'arquivo idêntico ao original');
+  assert.ok(!fs.existsSync(part));
+  assert.ok(events.some((x) => x.type === 'dl-update' && x.entry && x.entry.st === 'done'));
+  // o índice sobrevive a reiniciar o app
+  const d2 = new Downloads({ tg, drive: null, dir, indexFile: idxFile, send() {} });
+  assert.strictEqual(d2.get('99', 5).st, 'done');
+  assert.strictEqual(d2.local('99', 5).size, bytes.length);
+  // o servidor local toca o arquivo baixado sem ir ao Telegram
+  const dead = { async getMediaInfo() { throw new Error('não deveria ir à rede'); }, async *streamRange() { throw new Error('não deveria ir à rede'); } };
+  const srv2 = createMediaServer(dead, null, d2);
+  const base2 = await srv2.start();
+  try {
+    const r1 = await get(`${base2}/v/99/5`, { Range: 'bytes=10-99' });
+    assert.strictEqual(r1.status, 206);
+    assert.ok(r1.body.equals(bytes.subarray(10, 100)));
+    const r2 = await get(`${base2}/v/99/5`, { Range: `bytes=${REQ - 5}-${REQ + 5}` });
+    assert.ok(r2.body.equals(bytes.subarray(REQ - 5, REQ + 6)));
+    const r3 = await get(`${base2}/v/99/5`);
+    assert.strictEqual(r3.status, 200); assert.ok(r3.body.equals(bytes));
+    assert.strictEqual(r3.headers['content-type'], 'video/mp4');
+  } finally { srv2.stop(); }
+  // espaço em disco cheio: erro claro, sem arquivo pela metade registrado como pronto
+  tg.cur = mkTg(1, 'ENOSPC');
+  d.add([{ cid: '99', id: 6, title: 'Cheio', course: 'Curso', size: bytes.length }]);
+  await until2(() => d.get('99', 6) && d.get('99', 6).st === 'err');
+  assert.strictEqual(d.get('99', 6).err, 'DL_SPACE');
+  // apagar: tira o arquivo e do índice
+  await d.remove('99:5'); await d.remove('99:6');
+  assert.ok(!fs.existsSync(full));
+  assert.strictEqual(d.local('99', 5), null);
+  assert.strictEqual(d.list().length, 0);
+  const sp = await d.space();
+  assert.ok(sp.used === 0 && sp.dir === dir);
+});

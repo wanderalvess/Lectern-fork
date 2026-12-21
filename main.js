@@ -6,6 +6,7 @@ const { TelegramService } = require('./src/telegram');
 const { createMediaServer } = require('./src/server');
 const { DlnaCast } = require('./src/cast');
 const { DriveService, isDriveId } = require('./src/drive');
+const { Downloads } = require('./src/downloads');
 const { SyncService } = require('./core/sync');
 const { APP_NAME, resolveLang } = require('./renderer/i18n');
 
@@ -23,7 +24,7 @@ const { APP_NAME, resolveLang } = require('./renderer/i18n');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, store, tg, sync, drive, media, cast, mediaBase = '';
+let win, store, tg, sync, drive, media, cast, downloads, mediaBase = '';
 
 function send(ev) {
   if (win && !win.isDestroyed()) win.webContents.send('event', ev);
@@ -66,7 +67,12 @@ async function boot() {
   tg.on('event', send);
   drive = new DriveService({ store, dataDir: dir, openBrowser: (url) => shell.openExternal(url) });
   drive.on('event', send);
-  media = createMediaServer(tg, drive);
+  // Baixados para ver offline: Vídeos/Lectern (a pasta Vídeos pode não existir em alguns sistemas: cai em Documentos).
+  let dlDir;
+  try { dlDir = path.join(app.getPath('videos'), 'Lectern'); } catch { dlDir = path.join(app.getPath('documents'), 'Lectern'); }
+  if (process.env.LECTERN_DL_DIR) dlDir = process.env.LECTERN_DL_DIR; // só para testes
+  downloads = new Downloads({ tg, drive, dir: dlDir, indexFile: path.join(dir, 'downloads.json'), send });
+  media = createMediaServer(tg, drive, downloads);
   mediaBase = await media.start();
   cast = new DlnaCast();
 
@@ -146,6 +152,7 @@ async function boot() {
   h('setNote', (courseId, lessonId, text) => store.setNote(courseId, lessonId, text));
   h('setSettings', (patch) => store.setSettings(patch));
   // Aviso de versão nova: o mesmo version.json do celular traz o campo `desktop` com a versão do instalador.
+  h('appVersion', () => app.getVersion());
   h('checkUpdate', async () => {
     try {
       const r = await fetch('https://lectern-sync-wa.web.app/version.json?t=' + Date.now(), { signal: AbortSignal.timeout(6000) });
@@ -194,6 +201,27 @@ async function boot() {
     media.stopLan();
     return true;
   });
+  // TMDB (capa, nota, sinopse dos filmes): a chave é a da conta Lectern. Só caminhos de leitura de busca/gêneros.
+  h('tmdbHas', () => !!store.getSecret('tmdb'));
+  h('tmdbSetKey', (k) => { const v = String(k || '').trim(); if (v) store.setSecret('tmdb', v); else store.delSecret('tmdb'); if (sync.signedIn) sync.sync().catch(() => {}); return !!v; });
+  h('tmdb', async (p) => {
+    const k = store.getSecret('tmdb');
+    if (!k) throw new Error('401');
+    p = String(p || '');
+    if (!/^\/(search\/(movie|tv)|genre\/(movie|tv)\/list)(\?|$)/.test(p)) throw new Error('400');
+    const long = k.length > 60; // token v4 (Bearer) ou chave v3 (api_key)
+    const r = await fetch('https://api.themoviedb.org/3' + p + (long ? '' : (p.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(k)), { ...(long ? { headers: { Authorization: 'Bearer ' + k } } : {}), signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  });
+  // Downloads offline
+  h('dlList', () => { if (tg.loggedIn || drive.status().connected) downloads.resume(); return downloads.list(); }); // retoma o que ficou pela metade
+  h('dlAdd', (items) => downloads.add((Array.isArray(items) ? items : []).slice(0, 2000)));
+  h('dlRemove', (key) => downloads.remove(String(key)));
+  h('dlRemoveAll', () => downloads.removeAll());
+  h('dlRetry', (key) => downloads.retry(String(key)));
+  h('dlSpace', () => downloads.space());
+  h('dlOpenFolder', async () => { fs.mkdirSync(downloads.dir, { recursive: true }); const r = await shell.openPath(downloads.dir); if (r) throw new Error(r); return true; });
   h('openExternal', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
   h('download', async (courseId, lessonId, suggested) => {
     const r = await dialog.showSaveDialog(win, { defaultPath: suggested || `lesson-${lessonId}.mp4` });

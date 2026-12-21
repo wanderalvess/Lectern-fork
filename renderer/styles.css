@@ -503,3 +503,61 @@ input:focus, textarea:focus, select:focus { box-shadow: var(--ds-ring); border-c
 .ex-bar-player input[type=range] { flex: 1; accent-color: var(--accent); }
 body.ex-has-bar .main { padding-bottom: 64px; }
 .lib-kind { margin-left: auto; }
+
+/* ---------- Sobre: versão, novidades e privacidade */
+.ab-wrap { max-width: 820px; display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; }
+.ab-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; }
+.ab-head b { font-size: 20px; }
+.ab-head > div:last-child { text-align: right; }
+.ab-h { margin: 18px 0 2px; font-size: 18px; }
+.ab-block { padding: 16px 18px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
+.ab-block h4 { margin: 0 0 8px; font-size: 15px; }
+.ab-block p, .ab-block li { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.ab-block ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.ab-ver { display: inline-block; margin-right: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; }
+
+/* ---------- filmes: filtros, capas e sinopse no índice */
+.film-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.film-filters:empty { display: none; }
+.film-filters select { flex: 1 1 calc(50% - 6px); min-width: 0; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; }
+.film-note { flex: 1 1 100%; margin: 2px 0 0; }
+.lesson .st.poster { width: 40px; height: 58px; border-radius: 7px; border: 0; overflow: hidden; background: var(--surface2); }
+.lesson .st.poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lesson .lt small.fmeta { color: var(--accent-h); }
+.lesson .lt small.syn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 400; line-height: 1.35; }
+.film-ov { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 12px; }
+.film-ov img { width: 110px; border-radius: 10px; flex: none; }
+.film-ov p { margin: 6px 0 0; color: var(--text2); line-height: 1.5; }
+.film-ov .fmeta { color: var(--accent-h); font-weight: 600; font-size: 13px; }
+
+/* ---------- baixar para ver offline */
+.dl-btn { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); display: inline-grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+.dl-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dl-btn:hover { color: var(--text); background: var(--surface3); }
+.dl-btn.done { color: var(--ok); }
+.dl-btn.run { color: var(--accent-h); }
+.dl-btn.err { color: #e5484d; }
+.dl-btn.btn { width: auto; height: auto; border-radius: var(--r); padding: 8px 14px; display: inline-flex; gap: 8px; align-items: center; background: var(--surface2); color: var(--text); }
+.dl-btn.btn.done { color: var(--ok); }
+.lesson .dl-btn { opacity: .7; }
+.lesson:hover .dl-btn, .lesson .dl-btn.done, .lesson .dl-btn.run, .lesson .dl-btn.queued, .lesson .dl-btn.err { opacity: 1; }
+.dl-badge { padding: 1px 7px; border-radius: 6px; background: #1fa46333; color: #6ee7a8; font-size: 11px; font-weight: 700; }
+.chip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+.dl-wrap, .fav-wrap { max-width: 900px; display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; }
+.fav-wrap { max-width: none; }
+.dl-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; }
+.dl-head b { font-size: 17px; }
+.dl-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: var(--surface); border-radius: var(--r); }
+.dl-row .ico { width: 42px; height: 42px; border-radius: 12px; background: var(--surface2); display: grid; place-items: center; font-size: 19px; flex: none; }
+.dl-row .ft { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dl-row .ft b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-row .dl-st.error { color: #e5484d; }
+
+/* ---------- favoritos */
+.fav-group { background: var(--surface); border-radius: var(--r); padding: 6px 8px 8px; margin-bottom: 12px; }
+.fav-ch { padding: 8px 10px; font-weight: 700; color: var(--accent-h); font-size: 13px; text-transform: uppercase; letter-spacing: .02em; }
+.fav-lesson { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; cursor: pointer; }
+.fav-lesson:hover { background: var(--surface2); }
+.fav-lesson .fl-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fav-lesson .fl-t b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-lesson .fav { color: #ff5a7a; }
