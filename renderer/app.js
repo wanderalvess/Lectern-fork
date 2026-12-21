@@ -1104,7 +1104,7 @@ async function openCastMenu() {
     try { list = await api.castDiscover(); } catch {}
     if (!menu.isConnected) return;
     menu.innerHTML = list.length
-      ? `<div class="menu-title">${esc(t('cast.pick'))}</div>${list.map((d) => `<button class="menu-item" data-cast="${esc(d.id)}">${esc(d.name)}</button>`).join('')}`
+      ? `<div class="menu-title">${esc(t('cast.pick'))}</div>${list.map((d) => `<button class="menu-item" data-cast="${esc(d.id)}">${esc(d.name)}${d.model ? `<div class="muted tiny">${esc(d.model)}</div>` : ''}</button>`).join('')}`
       : `<div class="cast-msg">${esc(t('cast.none'))}</div><button class="menu-item" id="castRetry">${esc(t('cast.retry'))}</button>`;
     if ($('#castRetry')) $('#castRetry').onclick = search;
     $$('[data-cast]', menu).forEach((b) => b.onclick = () => { const d = list.find((x) => x.id === b.dataset.cast); closeCastMenu(); startCast(d); });
@@ -1119,12 +1119,16 @@ async function startCast(dev, startAt) {
   const start = startAt != null ? startAt : (video.currentTime || (p.pos && !p.done ? p.pos : 0));
   try { video.pause(); } catch {}
   if (cast) clearInterval(cast.timer);
-  cast = { id: dev.id, name: dev.name, state: 'loading', pos: start, dur: video.duration || p.dur || l.duration || 0, lessonId: l.id, fails: 0, stops: 0, since: Date.now(), played: false, lastSave: 0, timer: null };
+  cast = { id: dev.id, name: dev.name, state: 'loading', pos: start, dur: video.duration || p.dur || l.duration || 0, lessonId: l.id, fails: 0, stops: 0, since: Date.now(), played: false, lastSave: 0, timer: null, volume: cast && cast.id === dev.id ? cast.volume : null, volAt: 0 };
   renderCast();
   try {
     await api.castPlay(dev.id, l.courseId, String(l.id), nice(l.title), start);
   } catch (e) {
-    if (cast && cast.lessonId === l.id) { toast(t('cast.failed', { msg: e.message }), 7000); stopCast(); }
+    if (cast && cast.lessonId === l.id) {
+      // A TV toca o arquivo como ele é (sem conversão): recusou o formato, ou não alcançou este computador.
+      toast(/CAST_FORMAT/.test(e.message) ? t('cast.refused') : /CAST_FETCH/.test(e.message) ? t('cast.blocked') : t('cast.failed', { msg: e.message }), 9000);
+      stopCast();
+    }
     return;
   }
   if (!cast || cast.lessonId !== l.id) return;
@@ -1152,7 +1156,9 @@ async function pollCast() {
   if (s.state === 'stopped' && c.played) { if (++c.stops >= 2) stopCast(); return; }
   c.stops = 0;
   // A TV recebeu o endereço mas não começou a tocar: formato que ela não suporta.
-  if (!c.played && s.state === 'stopped' && Date.now() - c.since > 30000) { toast(t('cast.unsupported'), 8000); stopCast(); return; }
+  // Se ela nem chegou a buscar o arquivo, o mais provável é o firewall deste computador.
+  if (!c.played && s.state === 'stopped' && Date.now() - c.since > 30000) { toast(t(s.fetched ? 'cast.unsupported' : 'cast.blocked'), 10000); stopCast(); return; }
+  if (Date.now() - c.volAt > 3000) c.volume = s.volume; // logo após mexer no volume, vale o que o usuário pediu
   c.state = s.state;
   if (s.state === 'playing') c.played = true;
   if (s.state !== 'stopped') { if (s.dur) c.dur = s.dur; if (s.pos || c.played) c.pos = s.pos; }
@@ -1178,6 +1184,12 @@ function castSeek(sec) {
   api.castControl(c.id, 'seek', c.pos).catch(() => {});
   renderCast();
 }
+function castVolume(v) {
+  const c = cast; if (!c || c.volume == null) return;
+  c.volume = Math.max(0, Math.min(100, Math.round(v))); c.volAt = Date.now();
+  api.castControl(c.id, 'volume', c.volume).catch(() => {});
+  renderCast();
+}
 function castToggle() {
   const c = cast; if (!c) return;
   const pause = c.state === 'playing';
@@ -1197,11 +1209,16 @@ function renderCast() {
     ov.innerHTML = `<div class="cast-ico">${I.cast}</div><div class="cast-name"></div><div class="cast-state muted"></div>
       <input type="range" class="cast-seek" min="0" max="1000" value="0">
       <div class="cast-time muted tiny"></div>
-      <div class="cast-btns"><button class="btn small" data-c="back">−10s</button><button class="btn small primary" data-c="toggle"></button><button class="btn small" data-c="fwd">+10s</button><button class="btn small" data-c="stop">${esc(t('cast.stop'))}</button></div>`;
+      <div class="cast-btns"><button class="btn small" data-c="back">−10s</button><button class="btn small primary" data-c="toggle"></button><button class="btn small" data-c="fwd">+10s</button><button class="btn small" data-c="stop">${esc(t('cast.stop'))}</button></div>
+      <label class="cast-vol muted tiny" hidden><span>${esc(t('cast.volume'))}</span><input type="range" min="0" max="100" value="0"><b></b></label>`;
     box.appendChild(ov);
     const sk = $('.cast-seek', ov);
     sk.onpointerdown = () => { sk.dragging = true; };
     sk.onchange = () => { sk.dragging = false; if (cast && cast.dur) castSeek((sk.value / 1000) * cast.dur); };
+    const vol = $('.cast-vol input', ov);
+    vol.onpointerdown = () => { vol.dragging = true; };
+    vol.oninput = () => { $('.cast-vol b', ov).textContent = vol.value; };
+    vol.onchange = () => { vol.dragging = false; castVolume(Number(vol.value)); };
     $$('[data-c]', ov).forEach((b) => b.onclick = () => {
       const a = b.dataset.c;
       if (a === 'stop') stopCast(); else if (a === 'toggle') castToggle(); else if (cast) castSeek(cast.pos + (a === 'fwd' ? 10 : -10));
@@ -1213,6 +1230,9 @@ function renderCast() {
   $('.cast-time', ov).textContent = `${fmtClock(cast.pos)} / ${cast.dur ? fmtClock(cast.dur) : '--:--'}`;
   const sk = $('.cast-seek', ov);
   if (!sk.dragging) sk.value = cast.dur ? Math.round((cast.pos / cast.dur) * 1000) : 0;
+  const vl = $('.cast-vol', ov), vol = $('input', vl);
+  vl.hidden = cast.volume == null; // aparelho sem controle de volume: some
+  if (cast.volume != null && !vol.dragging) { vol.value = cast.volume; $('b', vl).textContent = cast.volume; }
 }
 
 // ---------- progress
@@ -1269,6 +1289,7 @@ document.addEventListener('keydown', (e) => {
   if (cast) { // transmitindo: os atalhos controlam a TV
     if (k === ' ') { e.preventDefault(); castToggle(); }
     else if (k === 'arrowright' || k === 'l') castSeek(cast.pos + 10); else if (k === 'arrowleft' || k === 'j') castSeek(cast.pos - 10);
+    else if (cast.volume != null && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); castVolume(cast.volume + (k === 'arrowup' ? 5 : -5)); }
     else if (k === 'n') step(1); else if (k === 'p') step(-1);
     return;
   }

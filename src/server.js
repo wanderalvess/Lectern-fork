@@ -2,10 +2,9 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const { isDriveId } = require('./drive');
+const { DLNA_FEATURES } = require('./cast');
 
 const OPEN_RANGE_CAP = 16 * 1024 * 1024;
-// OP=01: aceita Range em bytes; FLAGS: streaming em segundo plano, DLNA 1.5.
-const DLNA_FEATURES = 'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000';
 
 // Servidor HTTP local (127.0.0.1) que serve os vídeos (Telegram e Google Drive) com suporte a Range,
 // permitindo usar <video> normalmente (buscar/seek, retomar) sem baixar o arquivo inteiro.
@@ -28,6 +27,11 @@ function createMediaServer(tg, drive) {
       if (parts[0] !== (lanInfo ? lanInfo.token : token)) { res.writeHead(404); return res.end(); }
       const kind = parts[1];
       if (lanInfo && kind !== 'v') { res.writeHead(404); return res.end(); }
+      if (lanInfo) {
+        // Na rede: só leitura (a TV pergunta com HEAD e busca com GET).
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }
+        lanInfo.hits++; // prova de que a TV alcançou este computador (firewall liberado)
+      }
       req.lan = !!lanInfo;
       const courseId = decodeURIComponent(parts[2] || '');
 
@@ -125,13 +129,13 @@ function createMediaServer(tg, drive) {
       if (lan && lan.ip === ip) return Promise.resolve(`http://${ip}:${lan.port}/${lan.token}`);
       this.stopLan();
       return new Promise((resolve, reject) => {
-        const info = { ip, port: 0, token: crypto.randomBytes(16).toString('hex') };
+        const info = { ip, port: 0, token: crypto.randomBytes(16).toString('hex'), hits: 0 };
         const srv = http.createServer(handle(info));
         srv.once('error', reject);
         srv.listen(0, ip, () => {
           info.port = srv.address().port;
-          lan = { ...info, server: srv };
           info.server = srv;
+          lan = info;
           resolve(`http://${ip}:${info.port}/${info.token}`);
         });
       });
@@ -141,6 +145,8 @@ function createMediaServer(tg, drive) {
       try { lan.server.close(); lan.server.closeAllConnections(); } catch {}
       lan = null;
     },
+    // Quantos pedidos de vídeo válidos chegaram pela rede desde que a transmissão abriu.
+    lanHits() { return lan ? lan.hits : 0; },
     stop() { this.stopLan(); server.close(); },
     server,
   };

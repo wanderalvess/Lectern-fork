@@ -164,17 +164,31 @@ async function boot() {
     const base = await media.startLan(dev.localIp);
     const fromDrive = isDriveId(courseId);
     const { mime } = await (fromDrive ? drive : tg).getMediaInfo(courseId, fromDrive ? String(lessonId) : Number(lessonId));
-    const url = `${base}/v/${encodeURIComponent(courseId)}/${encodeURIComponent(lessonId)}/video.mp4`;
-    return cast.load(dev.id, url, { title: String(title || 'Lectern'), mime, start: Number(start) || 0 });
+    // A extensão acompanha o tipo: algumas TVs decidem o formato pelo nome do arquivo.
+    const ext = { 'video/x-matroska': 'mkv', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-msvideo': 'avi', 'video/mp2t': 'ts', 'video/mpeg': 'mpg' }[mime] || (/^audio\//.test(mime) ? 'mp3' : 'mp4');
+    const url = `${base}/v/${encodeURIComponent(courseId)}/${encodeURIComponent(lessonId)}/video.${ext}`;
+    try {
+      return await cast.load(dev.id, url, { title: String(title || 'Lectern'), mime, start: Number(start) || 0 });
+    } catch (e) {
+      // CAST_FORMAT / CAST_FETCH: o renderer troca por uma mensagem clara.
+      if (e.kind) throw new Error(`CAST_${e.kind.toUpperCase()}`);
+      throw e;
+    }
   });
   h('castControl', (deviceId, action, value) => {
     const id = String(deviceId);
     if (action === 'pause') return cast.pause(id);
     if (action === 'resume') return cast.resume(id);
     if (action === 'seek') return cast.seek(id, Number(value) || 0);
+    if (action === 'volume') return cast.setVolume(id, value);
     throw new Error('Unknown cast action');
   });
-  h('castStatus', (deviceId) => cast.status(String(deviceId)));
+  // fetched: a TV já buscou o vídeo neste computador (se não, o firewall pode estar barrando).
+  h('castStatus', async (deviceId) => {
+    const id = String(deviceId);
+    const [st, volume] = await Promise.all([cast.status(id), cast.volume(id)]);
+    return { ...st, volume, fetched: media.lanHits() > 0 };
+  });
   h('castStop', async (deviceId) => {
     try { await cast.stop(String(deviceId)); } catch { /* TV já desligada ou fora da rede */ }
     media.stopLan();

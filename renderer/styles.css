@@ -207,6 +207,11 @@ textarea { width: 100%; min-height: 180px; resize: vertical; background: var(--s
 .cast-ov .cast-state { min-height: 20px; font-size: 14px; }
 .cast-ov .cast-seek { width: min(520px, 90%); accent-color: var(--accent); }
 .cast-ov .cast-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.cast-ov .cast-vol { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.cast-ov .cast-vol[hidden] { display: none; }
+.cast-ov .cast-vol input { width: 180px; accent-color: var(--accent); }
+.cast-ov .cast-vol b { min-width: 24px; text-align: left; font-variant-numeric: tabular-nums; }
+.cast-menu .menu-item .tiny { font-weight: 500; margin-top: 2px; }
 .controls .sep { flex: 1; }
 .btn.done { background: #1fbf9f26; color: var(--ok); }
 .ctabs { display: flex; gap: 26px; border-bottom: 1px solid var(--line); margin-top: 18px; }
