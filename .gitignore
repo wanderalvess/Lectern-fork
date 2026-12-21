@@ -10,6 +10,7 @@ skills-lock.json
 
 # build da página de teste da interface do celular
 mobile/dist-dev/
+mobile/dev/sample.mp4
 
 # assinatura do APK release (segredos)
 mobile/android/keystore.properties

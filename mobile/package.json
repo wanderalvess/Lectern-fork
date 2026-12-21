@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "cap:sync": "npx cap sync android",
-    "dev:ui": "vite build -c vite.dev.config.js && vite preview --outDir dist-dev --host 127.0.0.1 --port 5199",
+    "dev:ui": "vite build -c vite.dev.config.js && vite preview -c vite.dev.config.js --outDir dist-dev --host 127.0.0.1 --port 5199",
     "build:pwa": "vite build --mode pwa"
   },
   "dependencies": {
