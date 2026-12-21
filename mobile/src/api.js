@@ -3,6 +3,11 @@ import { SyncService } from '../../core/sync.js';
 import { MobileStorage } from './adapters/storage.js';
 import { SW_BASE } from './adapters/swbase.js';
 import { detectTv } from './ui/tv-focus.js';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const MIME = { pdf: 'application/pdf', zip: 'application/zip', rar: 'application/vnd.rar', txt: 'text/plain', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', epub: 'application/epub+zip', mp3: 'audio/mpeg', mp4: 'video/mp4', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+const mimeOf = (name) => MIME[String(name || '').split('.').pop().toLowerCase()] || 'application/octet-stream';
+const toBase64 = (buf) => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 
 const DRIVE_UNAVAILABLE = () => Promise.reject(new Error('Google Drive indisponível no celular'));
 
@@ -130,6 +135,11 @@ export function createMobileApi() {
       const msg = await tg.getMessage(courseId, lessonId);
       const buf = await tg.client.downloadMedia(msg, {});
       if (!buf) throw new Error('Falha ao baixar arquivo');
+      if (Capacitor.getPlatform() === 'android') { // app instalado: abre a folha de compartilhar/salvar do Android
+        if (buf.length > 60 * 1024 * 1024) throw new Error('Arquivo grande demais para salvar por aqui (limite de 60 MB)');
+        await registerPlugin('Photo').share({ data: toBase64(buf), name: name || `material_${lessonId}`, mime: mimeOf(name) });
+        return true;
+      }
       const blob = new Blob([buf]);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

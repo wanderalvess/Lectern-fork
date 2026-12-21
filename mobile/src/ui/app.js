@@ -18,6 +18,8 @@ import { pipSupported, pipSetState, pipEnter } from '../adapters/pip.js';
 import { suggestKind, summarize } from './suggest-kind.js';
 import { TV, tvInit, tvSet, oskKeysHtml, oskPress } from './tv.js';
 import { seekStep } from './tv-focus.js';
+import { notesHtml, legalHtml, latestNotesVersion } from './about.js';
+import { wifiGuardAvailable } from '../adapters/network.js';
 import { attachMse, mseAvailable } from './tv-mse.js';
 import { qrSvg } from './qr.js';
 import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
@@ -108,6 +110,9 @@ function coursePct(courseId) {
   const { done, total } = courseCounts(courseId);
   return total ? Math.min(100, Math.round((done / total) * 100)) : 0;
 }
+// "Tirar de Continuar": o canal some da fila até assistir algo novo nele (igual ao desktop).
+const lastTouched = (courseId) => Object.values(state.progress[courseId] || {}).reduce((m, p) => Math.max(m, (p && p.updated) || 0), 0);
+const courseDismissed = (courseId) => ((state.dismissed || {})[courseId] || 0) >= lastTouched(courseId);
 const courseStarted = (courseId) => Object.keys(state.progress[courseId] || {}).length > 0;
 const fmtLong = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
 
@@ -117,6 +122,7 @@ function avatarUrl(courseId, big = true) {
 
 async function loadData() {
   const [st, prog] = await Promise.all([api.state(), api.getProgress()]);
+  state.dismissed = prog.dismissed || {};
   state.base = st.base || SW_BASE;
   state.hasTmdb = api.hasTmdb ? await api.hasTmdb() : false;
   state.favs = api.getFavorites ? await api.getFavorites() : {};
@@ -361,7 +367,7 @@ function setupPrefsHtml() {
       <div class="su-body">
         <div class="m-sec-label">${t('m.su.dataT')}</div>
         <div class="m-group">
-          ${settingRow(t('m.su.wifiPlay'), t('m.settings.wifiOnlyHint'), sw('su-wifi', !!state.settings.wifiOnly))}
+          ${wifiGuardAvailable() ? settingRow(t('m.su.wifiPlay'), t('m.settings.wifiOnlyHint'), sw('su-wifi', !!state.settings.wifiOnly)) : ''}
           ${dlSupported() ? settingRow(t('m.dl.wifiOnly'), t('m.su.wifiDlHint'), sw('su-dlwifi', dlWifiOnly())) : ''}
           ${settingRow(t('m.su.covers'), t('m.su.coversHint'), seg('su-cover', getCoverMode(), [['wifi', t('m.covers.wifi')], ['off', t('m.covers.off')]]))}
         </div>
@@ -818,6 +824,16 @@ document.addEventListener('click', (e) => {
   if (!on && ((state.activeCourse && state.lessonFav) || (!state.activeCourse && state.coursesFilter === 'favs' && state.tab === 'courses'))) render();
 }, true);
 
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-dismiss]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  state.dismissed = state.dismissed || {};
+  state.dismissed[b.dataset.dismiss] = Date.now() + 1;
+  Promise.resolve(api.dismissCourse(b.dataset.dismiss)).catch(() => {});
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}, true);
+
 // Miniatura do canal para as linhas do Início (continuar lendo, favoritos, busca).
 function rowThumb(courseId) {
   const c = state.courses.find((x) => x.id === courseId) || { id: courseId, title: '' };
@@ -833,6 +849,7 @@ function cardHtml(c, cls) {
       <div class="m-car-cover">
         ${coverInner(c, !TV)}
         ${favBtn('c:' + c.id)}
+        ${cls === 'dis' && !TV ? `<span class="m-dismiss" role="button" tabindex="0" data-dismiss="${esc(c.id)}" aria-label="${esc(t('m.home.dismiss'))}" title="${esc(t('m.home.dismiss'))}">✕</span>` : ''}
         <div class="m-car-cap"><div class="m-car-name">${esc(c.title)}</div><div class="m-car-meta">${metaOf(c, pct)}</div></div>
         ${started ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${Math.max(pct, 4)}%"></div></div>` : ''}
       </div>
@@ -855,7 +872,7 @@ function renderHome() {
   const lcl = lastCourse ? (state.cachedLessons?.[lastCourse.id] || []) : [];
   const lpm = lastCourse ? (state.progress[lastCourse.id] || {}) : {};
   const lastNext = lcl.find((l) => lpm[l.id] && !lpm[l.id].done) || lcl.find((l) => !(lpm[l.id] && lpm[l.id].done));
-  const more = videos.filter((c) => courseStarted(c.id) && coursePct(c.id) < 100 && (!lastCourse || c.id !== lastCourse.id)).slice(0, 12);
+  const more = videos.filter((c) => courseStarted(c.id) && !courseDismissed(c.id) && coursePct(c.id) < 100 && (!lastCourse || c.id !== lastCourse.id)).slice(0, 12);
   const onTop = new Set(more.map((c) => c.id).concat(lastCourse ? [lastCourse.id] : []));
   const hour = new Date().getHours();
   const greet = t(hour < 12 ? 'm.home.morning' : hour < 18 ? 'm.home.afternoon' : 'm.home.evening');
@@ -910,7 +927,7 @@ function renderHome() {
 
       ${(() => {
         if (!more.length) return '';
-        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div>${shelf(more, (c) => cardHtml(c))}`;
+        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div>${shelf(more, (c) => cardHtml(c, 'dis'))}`;
       })()}
 
       ${(() => {
@@ -1369,7 +1386,7 @@ function renderAccount() {
 
       <div class="m-sec-label">${t('m.settings.playback')}</div>
       <div class="m-group">
-        ${settingRow(t('m.settings.wifiOnly'), t('m.settings.wifiOnlyHint'), sw('wifiOnly', state.settings.wifiOnly))}
+        ${wifiGuardAvailable() ? settingRow(t('m.settings.wifiOnly'), t('m.settings.wifiOnlyHint'), sw('wifiOnly', state.settings.wifiOnly)) : ''}
         ${settingRow(t('m.settings.autoNext'), t('m.settings.autoNextHint'), sw('autoNext', state.settings.autoNext !== false))}
       </div>
 
@@ -1408,8 +1425,14 @@ function renderAccount() {
 
       <div class="m-sec-label">${t('m.update.btn')}</div>
       <div class="m-group">
-        ${state.update ? `<div class="acc-pad">${updateCardHtml()}</div>` : settingRow(`Lectern Mobile · ${t('m.update.ver', { v: esc(currentVersion().name) })}`, `<span id="upd-msg">${esc(state.updMsg || '')}</span>`, `<button id="btn-upd-check" class="m-btn secondary sm">${t('m.update.check')}</button>`)}
+        ${state.update ? `<div class="acc-pad">${updateCardHtml()}</div>` : settingRow(`Lectern Mobile · ${t('m.update.ver', { v: esc(currentVersion().name) })}`, `<span id="upd-msg">${esc(state.updMsg || '')}</span>`, window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? `<button id="btn-upd-check" class="m-btn secondary sm">${t('m.update.check')}</button>` : '')}
       </div>`}
+
+      <div class="m-sec-label">${t('m.about.title')}</div>
+      <div class="m-group">
+        ${settingRow(t('m.about.news'), t('m.about.newsHint'), `<button id="btn-about-news" class="m-btn secondary sm">${t('m.about.open')}</button>`)}
+        ${settingRow(t('m.about.legal'), t('m.about.legalHint'), `<button id="btn-about-legal" class="m-btn secondary sm">${t('m.about.open')}</button>`)}
+      </div>
     </div>
   `;
 }
@@ -1535,6 +1558,12 @@ function openSheet(html, onMount) {
   requestAnimationFrame(() => back.classList.add('open'));
   onMount && onMount(back);
   return back;
+}
+// Sobre: novidades de cada versão e o aviso de privacidade e termos.
+function openAbout(which) {
+  const news = which === 'news';
+  openSheet(`<div class="m-sheet-head"><div><h3>${t(news ? 'm.about.news' : 'm.about.legal')}</h3><small>Lectern</small></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div><div class="ab-body">${news ? notesHtml(state.lang) : legalHtml(state.lang)}</div>`);
+  if (news) { try { localStorage.setItem('lectern-notes-seen', latestNotesVersion()); } catch {} }
 }
 function closeSheet() { const el = document.getElementById('m-sheet'); if (el) { el._onClose && el._onClose(); el.remove(); return true; } return false; }
 
@@ -2152,6 +2181,7 @@ function renderPlayer() {
           ${!TV && remoteClient ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
           ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
           <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
+          ${TV ? `<button class="m-icon-btn" id="p-fav" aria-label="${t('m.fav.toggle')}">${FAV_ICON}</button>` : ''}
           <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
           <button class="m-icon-btn" id="p-notes">${icons.note()}</button>
           <button class="m-chip" id="p-rate">1x</button>
@@ -2320,6 +2350,19 @@ function renderPlayer() {
   ui.addEventListener('click', (e) => { if (e.target === ui) tapVideo(e); else showUi(); });
   ui.addEventListener('input', showUi);
   const toast = (text) => { const h = document.createElement('div'); h.className = 'p-toast'; h.textContent = text; document.querySelector('.m-player').appendChild(h); setTimeout(() => h.remove(), 1800); };
+  const favKey = 'l:' + c.id + ':' + l.id;
+  const favB = document.getElementById('p-fav');
+  if (favB) {
+    favB.classList.toggle('active', isFav(favKey));
+    favB.onclick = (e) => {
+      e.stopPropagation();
+      const on = !isFav(favKey);
+      if (on) state.favs[favKey] = 1; else delete state.favs[favKey];
+      Promise.resolve(api.setFavorite(favKey, on, l.title)).catch(() => {});
+      favB.classList.toggle('active', on);
+      toast(t(on ? 'm.fav.added' : 'm.fav.removed'));
+    };
+  }
   const markBtn = document.getElementById('p-done');
   markBtn.classList.toggle('active', !!(state.progress[c.id]?.[l.id]?.done));
   markBtn.onclick = (e) => {
@@ -2443,6 +2486,7 @@ function renderPlayer() {
     state.playerLesson = null;
     const prog = await api.getProgress();
     state.progress = prog.progress || {};
+    state.dismissed = prog.dismissed || {};
     render();
   };
 
@@ -2458,7 +2502,7 @@ function renderPlayer() {
     const nextBtn = document.getElementById('p-next');
     // Foco nos controles, como nos apps de streaming: ▲▼ trocam de linha (voltar · play · barra · próximo), ◀▶ andam
     // entre os botões da linha e só avançam/retrocedem o vídeo quando o foco está na barra de progresso.
-    const pRows = () => [['p-back', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-next']]
+    const pRows = () => [['p-back', 'p-fav', 'p-done', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-next']]
       .map((r) => r.map((id) => document.getElementById(id)).filter((el) => el && el.offsetParent !== null)).filter((r) => r.length);
     let pFocus = playBtn;
     const pSet = (el) => { pFocus = el || playBtn; ui.querySelectorAll('.tv-focus').forEach((x) => x.classList.remove('tv-focus')); pFocus.classList.add('tv-focus'); };
@@ -2940,6 +2984,8 @@ function bindMainEvents() {
     const info = document.getElementById('covers-info'); if (info) info.textContent = t('m.covers.count', { n: 0 });
   });
   document.getElementById('btn-upd-check')?.addEventListener('click', checkUpdateNow);
+  document.getElementById('btn-about-news')?.addEventListener('click', () => openAbout('news'));
+  document.getElementById('btn-about-legal')?.addEventListener('click', () => openAbout('legal'));
   document.getElementById('btn-redo-intro')?.addEventListener('click', () => { startSetup(true); render(); window.scrollTo(0, 0); });
   bindUpdateButtons();
   document.getElementById('btn-logout-tg')?.addEventListener('click', async () => {

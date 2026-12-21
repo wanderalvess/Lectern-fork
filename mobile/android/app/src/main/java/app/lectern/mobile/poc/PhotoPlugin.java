@@ -58,7 +58,7 @@ public class PhotoPlugin extends Plugin {
             File f = new File(dir, safe(call.getString("name", "foto.jpg")));
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(bytes); }
             Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
-            Intent i = new Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent i = new Intent(Intent.ACTION_SEND).setType(call.getString("mime", "image/jpeg")).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             Intent c = Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(c);
             call.resolve();

@@ -185,7 +185,9 @@ body.tv .tvq { min-height: var(--tv-h, 720px); display: flex; align-items: cente
 body.tv .m-player-ui { padding: 34px 60px 40px; }
 body.tv .m-player-top > div { font-size: 26px; }
 body.tv .m-player-top .p-sub { font-size: 18px; }
-body.tv #p-fit, body.tv #p-pip, body.tv #p-rotate, body.tv #p-done, body.tv #p-notes { display: none; }
+body.tv #p-fit, body.tv #p-pip, body.tv #p-rotate, body.tv #p-notes { display: none; }
+body.tv #p-fav.active svg { fill: #ff5d7a; color: #ff5d7a; }
+body.tv #p-done.active { color: #4ade80; }
 body.tv .m-player-play { width: 104px; height: 104px; }
 body.tv .m-player-play svg { width: 44px; height: 44px; }
 body.tv .m-seek { height: 26px; pointer-events: none; }

@@ -631,6 +631,7 @@ body.cr-open { overflow: hidden; }
 .m-fav { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: rgba(255, 255, 255, 0.85); background: rgba(10, 12, 20, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); flex: 0 0 auto; cursor: pointer; }
 .m-fav svg { fill: transparent; transition: transform 0.15s, fill 0.15s; }
 .m-fav.on { color: #ff5d7a; }
+.m-dismiss { position: absolute; top: 8px; left: 8px; z-index: 3; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 13px; color: rgba(255,255,255,.9); background: rgba(10,12,20,.55); backdrop-filter: blur(6px); cursor: pointer; }
 .m-fav.on svg { fill: currentColor; transform: scale(1.1); }
 .m-card-cover .m-fav, .m-car-cover .m-fav { position: absolute; top: 8px; right: 8px; z-index: 2; }
 .m-lesson .m-fav { background: transparent; align-self: center; color: var(--text-2, #8b8fa3); }
@@ -1429,3 +1430,15 @@ body.au-on .tip { bottom: calc(64px + var(--safe-bottom) + 84px); }
 
 /* iPhone: campo com letra menor que 16px faz o Safari dar zoom na página ao focar */
 @supports (-webkit-touch-callout: none) { .m-filters .m-input, select.m-input, input, textarea { font-size: 16px; } }
+
+/* Sobre: novidades e privacidade */
+.ab-body { display: flex; flex-direction: column; gap: 14px; padding-bottom: 6px; }
+.ab-block { padding: 14px 16px; border-radius: 16px; background: var(--elevated); border: 1px solid var(--border); }
+.ab-block h4 { margin: 0 0 8px; font-size: 15.5px; font-weight: 700; }
+.ab-block p, .ab-block li { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.ab-block ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.ab-ver { display: inline-block; margin-right: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; }
+body.tv .m-sheet:has(.ab-body) { max-width: 900px; }
+body.tv .ab-block h4 { font-size: 22px; }
+body.tv .ab-block p, body.tv .ab-block li { font-size: 19px; }
+body.tv .ab-ver { font-size: 17px; }

@@ -1,0 +1,116 @@
+// "Sobre o Lectern": notas de versão (Novidades) e o aviso de privacidade e termos de uso.
+// Textos próprios por idioma (pt/en/es), fora do i18n-mobile.js por serem longos.
+
+// Mais nova primeiro. Cada versão: [título curto, ...itens].
+const NOTES = {
+  pt: [
+    ['3.4.0', 'Primeiro acesso novo e TV', [
+      'Primeiro acesso refeito: apresentação, por que o Telegram pede o número e a etapa "Montar sua biblioteca", que sugere o tipo de cada canal.',
+      'Celular como controle da TV: com a mesma conta Lectern nos dois, "Tocar na TV" abre o vídeo na TV e o celular controla.',
+      'Modo TV na versão web: navegação pelas setas, login por QR, canal de filmes com prateleiras e player por foco.',
+      'A aba de feeds agora se chama Explorar. Novidades e Privacidade em Conta.',
+    ]],
+    ['3.3.0', 'Baixar para ver offline', [
+      'Baixe vídeos e áudios para ver sem internet, um a um ou "Baixar todos".',
+      'Nova seção Armazenamento em Conta, com limite de espaço e limpeza.',
+      'Notícias, fotos e listas do Explorar ficam salvas no aparelho.',
+    ]],
+    ['3.2.0', 'Fotos, notícias e novos tipos', [
+      'Fotos com zoom, salvar na galeria e compartilhar.',
+      'Busca nas notícias e marcação do que já foi lido.',
+      'Novos tipos de canal: Receitas e Vagas. Áudio continua com a tela apagada.',
+    ]],
+    ['3.1.0', 'Explorar', [
+      'Canais de notícias, promoções, fotos e áudio ganham telas próprias: leitor de artigos, galeria e player de áudio.',
+      'Mais tipos de canal para organizar a biblioteca.',
+    ]],
+  ],
+  en: [
+    ['3.4.0', 'New first run and TV', [
+      'New first run: introduction, why Telegram asks for your number, and "Build your library", which suggests a type for each channel.',
+      'Phone as the TV remote: with the same Lectern account on both, "Play on TV" opens the video on the TV and the phone controls it.',
+      'TV mode on the web version: arrow navigation, QR sign-in, movie channels with shelves and a focus-based player.',
+      'The feeds tab is now called Explore. What\'s new and Privacy in Account.',
+    ]],
+    ['3.3.0', 'Download to watch offline', [
+      'Download videos and audio to watch without internet, one by one or "Download all".',
+      'New Storage section in Account, with a space limit and cleanup.',
+      'News, photos and Explore lists are kept on the device.',
+    ]],
+    ['3.2.0', 'Photos, news and new types', [
+      'Photos with zoom, save to gallery and share.',
+      'Search in news and read marks.',
+      'New channel types: Recipes and Jobs. Audio keeps playing with the screen off.',
+    ]],
+    ['3.1.0', 'Explore', [
+      'News, deals, photo and audio channels get their own screens: article reader, gallery and audio player.',
+      'More channel types to organize your library.',
+    ]],
+  ],
+  es: [
+    ['3.4.0', 'Nuevo primer acceso y TV', [
+      'Primer acceso renovado: presentación, por qué Telegram pide tu número y "Arma tu biblioteca", que sugiere el tipo de cada canal.',
+      'El móvil como control de la TV: con la misma cuenta Lectern en ambos, "Reproducir en la TV" abre el video en la TV y el móvil lo controla.',
+      'Modo TV en la versión web: navegación con flechas, inicio por QR, canales de películas con estantes y reproductor por foco.',
+      'La pestaña de feeds ahora se llama Explorar. Novedades y Privacidad en Cuenta.',
+    ]],
+    ['3.3.0', 'Descargar para ver sin conexión', [
+      'Descarga videos y audios para ver sin internet, uno a uno o "Descargar todos".',
+      'Nueva sección Almacenamiento en Cuenta, con límite de espacio y limpieza.',
+      'Noticias, fotos y listas de Explorar quedan guardadas en el dispositivo.',
+    ]],
+    ['3.2.0', 'Fotos, noticias y nuevos tipos', [
+      'Fotos con zoom, guardar en la galería y compartir.',
+      'Búsqueda en noticias y marcas de leído.',
+      'Nuevos tipos de canal: Recetas y Empleos. El audio sigue con la pantalla apagada.',
+    ]],
+    ['3.1.0', 'Explorar', [
+      'Los canales de noticias, ofertas, fotos y audio tienen pantallas propias: lector de artículos, galería y reproductor de audio.',
+      'Más tipos de canal para organizar la biblioteca.',
+    ]],
+  ],
+};
+
+// Cada bloco: [título, ...parágrafos].
+const LEGAL = {
+  pt: [
+    ['O Lectern é uma ferramenta', 'O Lectern organiza e reproduz o conteúdo dos canais e grupos do Telegram que você já acessa com a sua própria conta. Ele não hospeda, não distribui, não indica e não gerencia nenhum conteúdo: tudo vem direto do Telegram para o seu aparelho.'],
+    ['Você escolhe o conteúdo', 'O que aparece no app depende só dos canais em que você entrou. Você é responsável pelo que acessa e deve respeitar os direitos autorais, as leis do seu país e os termos do Telegram. Use o Lectern apenas com conteúdo que você tem direito de acessar.'],
+    ['Sua conta do Telegram', 'O login é feito direto com os servidores do Telegram. A sessão e as chaves de API ficam guardadas só neste aparelho. O Lectern nunca vê nem guarda o código de login ou a senha de duas etapas.'],
+    ['Conta Lectern (opcional)', 'Se você criar uma conta Lectern, ela sincroniza entre seus aparelhos: progresso, anotações, favoritos, organização da biblioteca, as chaves de API do Telegram, a chave do TMDB e, se você salvar, o número de telefone. A sessão do Telegram, códigos e senhas nunca sobem. Você pode apagar a conta e os dados em Conta.'],
+    ['Capas e sinopses', 'Com uma chave do TMDB, o app envia ao TMDB o nome dos filmes e séries para buscar capas e sinopses. Sem a chave, nada é enviado.'],
+    ['O que o Lectern não faz', 'Não exibe anúncios, não vende dados e não usa rastreadores de uso.'],
+    ['Sem vínculo', 'O Lectern é um projeto independente, sem vínculo com o Telegram nem com o TMDB. É oferecido como está, sem garantias.'],
+  ],
+  en: [
+    ['Lectern is a tool', 'Lectern organizes and plays content from the Telegram channels and groups you already access with your own account. It does not host, distribute, recommend or manage any content: everything comes straight from Telegram to your device.'],
+    ['You choose the content', 'What shows up in the app depends only on the channels you joined. You are responsible for what you access and must respect copyright, the laws of your country and Telegram\'s terms. Use Lectern only with content you have the right to access.'],
+    ['Your Telegram account', 'Sign-in happens directly with Telegram\'s servers. The session and API keys are stored only on this device. Lectern never sees or stores the login code or the two-step password.'],
+    ['Lectern account (optional)', 'If you create a Lectern account, it syncs across your devices: progress, notes, favorites, library organization, your Telegram API keys, the TMDB key and, if you save it, your phone number. The Telegram session, codes and passwords are never uploaded. You can delete the account and its data in Account.'],
+    ['Posters and synopses', 'With a TMDB key, the app sends movie and series names to TMDB to fetch posters and synopses. Without the key, nothing is sent.'],
+    ['What Lectern does not do', 'It shows no ads, sells no data and uses no usage trackers.'],
+    ['No affiliation', 'Lectern is an independent project, not affiliated with Telegram or TMDB. It is provided as is, without warranties.'],
+  ],
+  es: [
+    ['Lectern es una herramienta', 'Lectern organiza y reproduce el contenido de los canales y grupos de Telegram a los que ya accedes con tu propia cuenta. No aloja, no distribuye, no recomienda ni gestiona ningún contenido: todo llega directo de Telegram a tu dispositivo.'],
+    ['Tú eliges el contenido', 'Lo que aparece en la app depende solo de los canales a los que te uniste. Eres responsable de lo que accedes y debes respetar los derechos de autor, las leyes de tu país y los términos de Telegram. Usa Lectern solo con contenido al que tengas derecho de acceder.'],
+    ['Tu cuenta de Telegram', 'El inicio de sesión se hace directo con los servidores de Telegram. La sesión y las claves de API se guardan solo en este dispositivo. Lectern nunca ve ni guarda el código de acceso ni la contraseña de dos pasos.'],
+    ['Cuenta Lectern (opcional)', 'Si creas una cuenta Lectern, sincroniza entre tus dispositivos: progreso, notas, favoritos, organización de la biblioteca, las claves de API de Telegram, la clave de TMDB y, si lo guardas, tu número de teléfono. La sesión de Telegram, los códigos y las contraseñas nunca se suben. Puedes borrar la cuenta y los datos en Cuenta.'],
+    ['Portadas y sinopsis', 'Con una clave de TMDB, la app envía a TMDB el nombre de películas y series para buscar portadas y sinopsis. Sin la clave, no se envía nada.'],
+    ['Lo que Lectern no hace', 'No muestra anuncios, no vende datos y no usa rastreadores de uso.'],
+    ['Sin vínculo', 'Lectern es un proyecto independiente, sin vínculo con Telegram ni con TMDB. Se ofrece tal cual, sin garantías.'],
+  ],
+};
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pick = (table, lang) => table[lang] || table.pt;
+
+export const latestNotesVersion = () => NOTES.pt[0][0];
+
+// `data-tv-focus`: no modo TV cada bloco recebe foco, e as setas rolam o texto.
+export function notesHtml(lang) {
+  return pick(NOTES, lang).map(([v, title, items]) => `<section class="ab-block" data-tv-focus="1"><h4><span class="ab-ver">${esc(v)}</span> ${esc(title)}</h4><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></section>`).join('');
+}
+export function legalHtml(lang) {
+  return pick(LEGAL, lang).map(([title, ...ps]) => `<section class="ab-block" data-tv-focus="1"><h4>${esc(title)}</h4>${ps.map((p) => `<p>${esc(p)}</p>`).join('')}</section>`).join('');
+}
