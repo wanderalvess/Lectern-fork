@@ -53,7 +53,7 @@ public class DownloadsPlugin extends Plugin {
         if (f == null) { call.reject("nome"); return; }
         try (RandomAccessFile raf = new RandomAccessFile(f, "rw")) {
             byte[] bytes = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
-            long off = call.getLong("offset", 0L);
+            long off = call.getData().optLong("offset", 0L); // getLong() devolve o padrão (0) para números inteiros do JS
             raf.setLength(off);
             raf.seek(off);
             raf.write(bytes);
@@ -70,7 +70,7 @@ public class DownloadsPlugin extends Plugin {
         File f = file(call);
         if (f == null || !f.exists()) { call.reject("nao existe"); return; }
         try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            long off = call.getLong("offset", 0L);
+            long off = call.getData().optLong("offset", 0L); // getLong() devolve o padrão (0) para números inteiros do JS
             int len = (int) Math.max(0, Math.min(call.getInt("length", 512 * 1024), raf.length() - off));
             byte[] buf = new byte[len];
             raf.seek(off);

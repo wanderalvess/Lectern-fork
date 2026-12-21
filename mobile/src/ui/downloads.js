@@ -47,7 +47,7 @@ const fileName = (e) => `${String(e.cid).replace(/[^A-Za-z0-9-]/g, '_')}_${e.id}
 export function dlUrl(cid, id) {
   const e = dlLocal(cid, id);
   const b = B();
-  return e && b && b.url ? b.url(e.file) : null;
+  return e && b && b !== native && b.url ? b.url(e.file) : null; // no Android o plugin não tem url(): lê pelo Service Worker
 }
 
 // Item inteiro no aparelho ({ file, size, mime }) ou null.
@@ -61,9 +61,9 @@ export async function* dlRead(e, start, end, step = 512 * 1024) {
   const b = B();
   for (let off = start; off <= end; off += step) {
     const r = await b.read({ name: e.file, offset: off, length: Math.min(step, end - off + 1) });
-    const buf = await (await fetch('data:application/octet-stream;base64,' + r.data)).arrayBuffer();
+    const bin = atob(r.data); const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); // fetch('data:') é barrado pela CSP
     if (!buf.byteLength) return;
-    yield new Uint8Array(buf);
+    yield buf;
   }
 }
 
