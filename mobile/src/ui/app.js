@@ -1,6 +1,6 @@
 import { SW_BASE } from '../adapters/swbase.js';
 import { mt } from './i18n-mobile.js';
-import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS } from './tmdb.js';
+import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS, cleanName } from './tmdb.js';
 import { icons } from './icons.js';
 import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
@@ -21,6 +21,8 @@ import { seekStep } from './tv-focus.js';
 import { attachMse, mseAvailable } from './tv-mse.js';
 import { qrSvg } from './qr.js';
 import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
+import { tvName, estimatePos } from './tv-remote.js';
+import { startTvHost, createRemoteClient, tvIdentity } from './remote.js';
 
 // Imagem 1x1 transparente: sem ela o WebView desenha um "play" preto gigante e esticado antes do 1º quadro.
 const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -141,6 +143,7 @@ async function loadData() {
     state.courses = [];
   }
   dlInit(api); // retoma downloads pendentes (só na primeira vez)
+  remoteStart(); // controle remoto: a TV passa a atender; o celular passa a procurar TVs
 }
 
 async function boot() {
@@ -749,6 +752,9 @@ function tvShelfGrow(sh, upTo) {
 }
 // Chamado pelo tv.js a cada mudança de foco (sem redesenhar a tela).
 function tvOnFocus(el) {
+  const tg = el.closest('[data-tvf-grid]');
+  if (tg) { tvfGrow(tg, el); return; }
+  if (el.closest('.tvf-row')) { tvfInfo(el); return; }
   const sh = el.closest('[data-tv-shelf]');
   if (!sh) return;
   const box = tvShelfBox(sh), grid = box === sh, cards = box.children;
@@ -1324,6 +1330,13 @@ function renderAccount() {
         <div id="tv-list">${tvListHtml()}</div>
       </div>` : ''}
 
+      ${!TV && api.remoteTvList ? `
+      <div class="m-sec-label">${t('m.rc.title')}</div>
+      <div class="m-group">
+        ${settingRow(t('m.rc.row'), t(loggedSync ? 'm.rc.rowHint' : 'm.rc.needAcc'), '')}
+        ${loggedSync ? `<div id="rc-list">${remoteListHtml()}</div>` : ''}
+      </div>` : ''}
+
       <div class="m-sec-label">${t('m.account.syncTitle')}</div>
       <div class="${loggedSync ? 'm-group acc-group' : 'm-box'}">
         ${loggedSync ? `
@@ -1370,7 +1383,9 @@ function renderAccount() {
           <div class="m-seg m-seg-inline" role="group">
             ${[['light', 'm.theme.light'], ['dark', 'm.theme.dark'], ['system', 'm.theme.system']].map(([k, l]) => `<button class="${getTheme() === k ? 'active' : ''}" data-theme-opt="${k}">${t(l)}</button>`).join('')}
           </div>`)}
+        ${TV && api.remoteTvPut ? settingRow(t('m.rc.tvRow'), t(loggedSync ? 'm.rc.tvHintAcc' : 'm.rc.needAcc'), '') : ''}
         ${TV ? settingRow(t('m.tv.exit'), t('m.tv.exitHint'), `<button id="btn-tv-exit" class="m-btn secondary sm">${t('m.tv.exitBtn')}</button>`) : `
+        ${window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? '' : settingRow(t('m.tv.exit'), t('m.tv.enterHint'), `<button id="btn-tv-enter" class="m-btn secondary sm">${t('m.tv.enterBtn')}</button>`)}
         ${settingRow(t('m.settings.includeGroups'), t('m.settings.includeGroupsHint'), sw('includeGroups', state.settings.includeGroups))}
         ${settingRow(t('m.su.redo'), t('m.su.redoHint'), `<button id="btn-redo-intro" class="m-btn secondary sm">${t('m.su.redoBtn')}</button>`)}`}
       </div>
@@ -1592,12 +1607,157 @@ async function openInfo(c, l) {
       <button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button>
     </div>
     <button class="m-btn" id="inf-play">${icons.play(18)} ${cta}</button>
+    ${remoteOn() ? `<button class="m-btn secondary" id="inf-tv">${icons.tv()} ${t('m.rc.play')}</button>` : ''}
     <div class="m-info-sec"><h4>${t('m.info.synopsis')}</h4><p>${ti && ti.o ? esc(ti.o) : `<span class="m-muted">${t('m.info.noSyn')}</span>`}</p></div>
     ${rows.length ? `<dl class="m-info-grid">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
     ${note ? `<div class="m-info-sec"><h4>${t('m.info.notes')}</h4><p class="m-info-note">${esc(note)}</p></div>` : ''}
   `, (el) => {
     el.querySelector('#inf-play').onclick = () => { closeSheet(); state.playerLesson = l; render(); };
+    const tvBtn = el.querySelector('#inf-tv');
+    if (tvBtn) tvBtn.onclick = () => { closeSheet(); remotePlayOn(c, l); };
   });
+}
+
+// ---- TV: canal de filmes/vídeos como catálogo ----
+// Em vez da lista corrida: uma grade de cartazes, com as versões do mesmo título (dublado, legendado, qualidades)
+// juntas num cartão só, e categorias no topo (continuar, idioma, gêneros do TMDB, seções do canal).
+const TVF_FIRST = 36, TVF_STEP = 24, TVF_ROW = 14;
+let tvfItems = [];
+const tvfNorm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function tvfPick(e, lang) { return (lang && e.vs.find((l) => lessonInfo(l).lang === lang)) || e.vs.find((l) => lessonInfo(l).lang === 'dub') || e.vs[0]; }
+function tvfGroup(lessons) {
+  const map = new Map();
+  for (const l of lessons) {
+    const name = cleanName(l.title) || l.title;
+    const year = lessonInfo(l).year;
+    const k = tvfNorm(name) + '|' + (year || '');
+    let e = map.get(k);
+    if (!e) { e = { name, year, vs: [], id: l.id }; map.set(k, e); }
+    e.vs.push(l);
+    if (l.id > e.id) e.id = l.id;
+  }
+  return [...map.values()];
+}
+function tvfCard(e, i) {
+  const st = state.tvf || {};
+  const c = state.activeCourse;
+  const l = tvfPick(e, st.cat === 'dub' || st.cat === 'leg' ? st.cat : '');
+  const ti = state.hasTmdb ? tmdbInfo(l, e.year) : null;
+  const pm = state.progress[c.id] || {};
+  const pv = e.vs.map((v) => pm[v.id]).find((p) => p && (p.done || p.pos > 0));
+  const pct = pv ? (pv.done ? 100 : pv.dur ? Math.min(100, Math.round((pv.pos / pv.dur) * 100)) : 0) : 0;
+  const langs = [...new Set(e.vs.map((v) => lessonInfo(v).lang).filter(Boolean))].map((x) => (x === 'dub' ? 'DUB' : 'LEG'));
+  const meta = [ti && ti.r ? '★ ' + ti.r : '', e.year || (ti && ti.y) || '', langs.join(' · '), !langs.length && l.duration ? fmtTime(l.duration) : ''].filter(Boolean).join(' · ');
+  return `<div class="sv-poster tvf-card" data-play-lesson="${l.id}" data-tvf="${i}">
+    <div class="sv-poster-cover"><div class="m-cover-fallback tvf-fb" style="background:${coverBg({ title: e.name })}"><span>${esc(e.name)}</span></div>${ti && ti.p ? `<img src="https://image.tmdb.org/t/p/w342${ti.p}" alt="" loading="lazy" decoding="async">` : ''}${pct ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${pct}%"></div></div>` : ''}</div>
+    <div class="sv-name">${esc(e.name)}</div><div class="sv-meta">${esc(meta)}</div></div>`;
+}
+function renderTvFilms(c, lessons, sections) {
+  const st = state.tvf && state.tvf.course === c.id ? state.tvf : (state.tvf = { course: c.id, cat: '', sort: 'new', shown: TVF_FIRST });
+  const pm = state.progress[c.id] || {};
+  const all = tvfGroup(lessons);
+  const info = (e) => (state.hasTmdb ? tmdbInfo(e.vs[0], e.year) : null) || null;
+  // gêneros que o TMDB já devolveu para este canal (os mais comuns primeiro)
+  const gCount = {};
+  if (state.hasTmdb) for (const e of all) { const ti = info(e); if (ti && ti.g) for (const g of ti.g) gCount[g] = (gCount[g] || 0) + 1; }
+  const genres = Object.keys(gCount).filter((g) => gCount[g] >= 3).sort((a, b) => gCount[b] - gCount[a]).slice(0, 8);
+  const started = (e) => e.vs.some((v) => pm[v.id] && !pm[v.id].done && pm[v.id].pos > 0);
+  const hasLang = (x) => all.some((e) => e.vs.some((v) => lessonInfo(v).lang === x));
+  const cats = [['', t('m.tvf.home')], ['all', t('m.tvf.all')], ...(all.some(started) ? [['cont', t('m.tvf.cont')]] : []), ...(hasLang('dub') ? [['dub', t('m.filter.dub')]] : []), ...(hasLang('leg') ? [['leg', t('m.filter.leg')]] : [])];
+  const gKey = (x) => tvfNorm(x).replace(/[^a-z0-9]/g, '');
+  const secKeys = new Set(sections.map(gKey));
+  const genreChips = genres.filter((g) => !secKeys.has(gKey(g)));
+  if (!cats.some(([v]) => v === st.cat) && !st.cat.startsWith('y:') && !st.cat.startsWith('g:')) st.cat = '';
+  const home = !st.cat && !state.lessonsQuery && !state.activeSection; // vitrine: prateleiras por tema
+  let list = all;
+  if (st.cat.startsWith('y:')) list = all.filter((e) => String(e.year) === st.cat.slice(2));
+  if (st.cat === 'cont') list = all.filter(started);
+  else if (st.cat === 'dub' || st.cat === 'leg') list = all.filter((e) => e.vs.some((v) => lessonInfo(v).lang === st.cat));
+  else if (st.cat.startsWith('g:')) { const g = st.cat.slice(2); list = all.filter((e) => { const ti = info(e); return ti && ti.g && ti.g.includes(g); }); }
+  const by = { new: (a, b) => b.id - a.id, az: (a, b) => a.name.localeCompare(b.name, 'pt'), year: (a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id, rate: (a, b) => ((info(b) || {}).r || 0) - ((info(a) || {}).r || 0) };
+  list = list.slice().sort(by[st.sort] || by.new);
+  tvfItems = list;
+  state._visible = [];
+  let shelvesHtml = '';
+  if (home) {
+    const newest = all.slice().sort(by.new);
+    const rows = [];
+    const cont = newest.filter(started);
+    if (cont.length) rows.push([t('m.tvf.cont'), 'cont', cont]);
+    rows.push([t('m.tvf.recent'), 'all', newest]);
+    for (const g of genres.slice(0, 6)) rows.push([g, 'g:' + g, newest.filter((e) => { const ti = info(e); return ti && ti.g && ti.g.includes(g); })]);
+    if (!genres.length) { // sem TMDB: prateleiras por ano
+      const yc = {};
+      for (const e of all) if (e.year) yc[e.year] = (yc[e.year] || 0) + 1;
+      for (const y of Object.keys(yc).filter((k) => yc[k] >= 4).sort((a, b) => b - a).slice(0, 5)) rows.push([y, 'y:' + y, newest.filter((e) => String(e.year) === y)]);
+    }
+    if (hasLang('dub') && hasLang('leg')) for (const x of ['dub', 'leg']) rows.push([t('m.filter.' + x), x, newest.filter((e) => e.vs.some((v) => lessonInfo(v).lang === x))]);
+    tvfItems = [];
+    shelvesHtml = rows.filter((r) => r[2].length).map(([title, cat, items]) => {
+      const cards = items.slice(0, TVF_ROW).map((e) => tvfCard(e, tvfItems.push(e) - 1)).join('');
+      const more = items.length > TVF_ROW ? `<button class="tvf-more" data-tvf-cat="${esc(cat)}"><b>${t('m.tvf.seeAll')}</b><small>${items.length}</small></button>` : '';
+      return `<section class="tvf-row"><h2 class="m-sec-title">${esc(title)}</h2><div class="m-carousel"><div class="tv-track">${cards}${more}</div></div></section>`;
+    }).join('');
+  }
+  const sorts = [['new', 'm.filter.new'], ['az', 'm.filter.az'], ['year', 'm.filter.year'], ...(state.hasTmdb ? [['rate', 'm.filter.rate']] : [])];
+  const n = Math.min(list.length, st.shown || TVF_FIRST);
+  return `
+    <div class="m-app no-tabs">
+      <div class="m-page tvf">
+        <div class="tvf-head">
+          <button class="m-back-btn" id="btn-back-course" aria-label="${t('m.back')}">${icons.back()}</button>
+          <div class="tvf-title"><div class="sv-eyebrow">${t('m.kind.' + kindOf(c))}</div><h1>${esc(c.title)}</h1></div>
+          <div class="tvf-count">${t('m.tvf.count', { n: home ? all.length : list.length })}${state.loadingLessons ? ' · ' + t('m.course.syncing') : ''}</div>
+          <input id="l-search" class="m-input" placeholder="${t('m.course.search')}" value="${esc(state.lessonsQuery || '')}">
+        </div>
+        <div class="tvf-bar">${cats.map(([v, n2]) => `<button class="m-chip ${st.cat === v && !state.activeSection ? 'active' : ''}" data-tvf-cat="${esc(v)}">${esc(n2)}</button>`).join('')}${home ? '' : `<span class="tvf-gap"></span><button class="m-chip tvf-sortbtn" id="tvf-sort">${t('m.filter.sort')}: <b>${t((sorts.find(([v]) => v === st.sort) || sorts[0])[1])}</b></button>`}</div>
+        ${sections.length || genreChips.length ? `<div class="m-carousel tvf-genres"><div class="tv-track">${sections.map((s) => `<button class="m-chip ${state.activeSection === s ? 'active' : ''}" data-section="${esc(s)}">${esc(s)}</button>`).join('')}${genreChips.map((g) => `<button class="m-chip ${st.cat === 'g:' + g && !state.activeSection ? 'active' : ''}" data-tvf-cat="${esc('g:' + g)}">${esc(g)}</button>`).join('')}</div></div>` : ''}
+        ${home ? `<div class="tvf-info" id="tvf-info"></div>${shelvesHtml}` : ''}
+        ${home ? '' : list.length ? `<div class="sv-grid tvf-grid" data-tvf-grid="1">${list.slice(0, n).map(tvfCard).join('')}</div>` : `<p class="m-muted" style="margin-top:28px">${t('m.home.noResults')}</p>`}
+      </div>
+    </div>`;
+}
+const tvfPlay = (el) => { el.onclick = () => { const l = state.lessons.find((x) => x.id === Number(el.dataset.playLesson)); if (l) { state.playerLesson = l; render(); } }; };
+// Cartazes do TMDB chegam aos poucos: entram nos cartões já montados, sem redesenhar a tela (o foco não se perde).
+function tvfPaint() {
+  for (const card of root.querySelectorAll('.tvf-card')) {
+    if (card.querySelector('img')) continue;
+    const e = tvfItems[Number(card.dataset.tvf)];
+    const ti = e && tmdbInfo(e.vs[0], e.year);
+    if (!ti || !ti.p) continue;
+    card.querySelector('.sv-poster-cover .m-cover-fallback').insertAdjacentHTML('afterend', `<img src="https://image.tmdb.org/t/p/w342${ti.p}" alt="" loading="lazy" decoding="async">`);
+  }
+}
+function tvfEnrich() {
+  if (!state.hasTmdb) return;
+  const n = root.querySelectorAll('.tvf-card').length;
+  if (!n) return;
+  let tm = null;
+  enrich(api, tvfItems.slice(0, Math.max(n, 1)).map((e) => e.vs[0]), lessonInfo, () => { if (!tm) tm = setTimeout(() => { tm = null; tvfPaint(); }, 400); });
+}
+// Vitrine: o painel no topo mostra os detalhes do cartão em foco (sinopse, nota, ano, versões).
+function tvfInfo(el) {
+  const box = document.getElementById('tvf-info');
+  const card = el.closest('.tvf-card');
+  if (!box || !card) return;
+  const e = tvfItems[Number(card.dataset.tvf)];
+  if (!e) return;
+  const ti = state.hasTmdb ? tmdbInfo(e.vs[0], e.year) : null;
+  const langs = [...new Set(e.vs.map((v) => lessonInfo(v).lang).filter(Boolean))].map((x) => t('m.filter.' + x));
+  const qs = [...new Set(e.vs.map((v) => lessonInfo(v).q).filter(Boolean))].map((q) => ({ '4k': '4K', 1080: '1080p', 720: '720p', sd: 'SD' }[q] || q));
+  const dur = e.vs[0].duration ? fmtTime(e.vs[0].duration) : '';
+  const meta = [ti && ti.r ? '★ ' + ti.r : '', e.year || (ti && ti.y) || '', ti && ti.g ? ti.g.slice(0, 3).join(', ') : '', dur, langs.join(' / '), qs.join(' / ')].filter(Boolean).join('  ·  ');
+  box.innerHTML = `<h2>${esc(e.name)}</h2><div class="tvf-info-meta">${esc(meta)}</div>${ti && ti.o ? `<p>${esc(ti.o)}</p>` : ''}`;
+}
+function tvfGrow(grid, el) {
+  const pos = Array.prototype.indexOf.call(grid.children, el.closest('.tvf-card'));
+  const have = grid.children.length;
+  if (pos < have - 12 || have >= tvfItems.length) return;
+  const n = Math.min(tvfItems.length, have + TVF_STEP);
+  grid.insertAdjacentHTML('beforeend', tvfItems.slice(have, n).map((e, i) => tvfCard(e, have + i)).join(''));
+  for (let i = have; i < n; i++) tvfPlay(grid.children[i]);
+  if (state.tvf) state.tvf.shown = n;
+  tvfEnrich();
 }
 
 function renderCourseDetail() {
@@ -1630,6 +1790,7 @@ function renderCourseDetail() {
     const by = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, az: (a, b) => a.title.localeCompare(b.title, 'pt'), year: (a, b) => lessonInfo(b).year - lessonInfo(a).year || b.id - a.id, rate: (a, b) => ((tmdbInfo(b, lessonInfo(b).year) || {}).r || 0) - ((tmdbInfo(a, lessonInfo(a).year) || {}).r || 0), dur: (a, b) => (b.duration || 0) - (a.duration || 0), size: (a, b) => (b.size || 0) - (a.size || 0) };
     visible.sort(by[f.sort] || by.new);
   }
+  if (TV && isFilm) return renderTvFilms(c, visible, sections);
   const total = visible.length;
   state.dlAllList = visible; // "Baixar todos" vale para a lista filtrada inteira, não só a página mostrada
   visible = visible.slice(0, state.lessonsShown || 200);
@@ -1667,6 +1828,7 @@ function renderCourseDetail() {
             ${icons.play(18)} ${ctaLabel}
           </button>
         ` : ''}
+        ${remoteOn() && resumeLesson ? `<button class="m-btn secondary rc-cta" id="btn-tv-play" data-tv-lesson="${resumeLesson.id}">${icons.tv()} ${t('m.rc.play')}</button>` : ''}
 
         <div class="m-searchrow">
           <input id="l-search" class="m-input" placeholder="${t('m.course.search')}" value="${esc(state.lessonsQuery || '')}">
@@ -1734,6 +1896,215 @@ function renderCourseDetail() {
   `;
 }
 
+// ---------------- Celular como controle remoto da TV ----------------
+// Regras puras em tv-remote.js, laços em remote.js. Na TV: `remoteHost` atende comandos e publica o que está tocando.
+// No celular: `remoteClient` descobre as TVs ligadas; "Tocar na TV" manda o vídeo e abre a folha de controle.
+let remoteHost = null, remoteClient = null, remoteBlocked = false, remoteSheetPaint = null;
+const remoteOn = () => !TV && !!remoteClient && remoteClient.tvs().length > 0;
+function remoteStart() {
+  if (!api.remoteTvPut) return;
+  if (TV) {
+    if (remoteHost) return;
+    remoteHost = startTvHost({
+      api, tvId: tvIdentity(), name: tvName(navigator.userAgent),
+      enabled: () => !!(state.sync && state.sync.email),
+      getState: remoteTvState, onCommand: remoteTvCommand,
+    });
+  } else if (!remoteClient) {
+    remoteClient = createRemoteClient({ api, onChange: remoteChanged });
+    remoteClient.start();
+  }
+}
+
+// ---- TV ----
+function remoteTvState() {
+  const l = state.playerLesson, c = state.activeCourse, v = document.getElementById('m-video');
+  if (!l || !c || !v) return { st: 'idle' };
+  const retry = document.getElementById('p-retry'), load = document.getElementById('p-loading');
+  const failed = !!(retry && load && !retry.classList.contains('hidden') && !load.classList.contains('hidden'));
+  const st = failed ? 'error' : remoteBlocked ? 'blocked' : v.ended ? 'ended' : v.seeking || v.readyState < 3 ? 'loading' : v.paused ? 'paused' : 'playing';
+  const i = state.lessons.findIndex((x) => x.id === l.id);
+  const next = i >= 0 && i + 1 < state.lessons.length ? state.lessons[i + 1] : null;
+  return { st, c: c.id, l: l.id, title: l.title, sub: c.title, pos: v.currentTime || 0, dur: (isFinite(v.duration) && v.duration) || l.duration || 0, rate: v.playbackRate || 1, next: next ? next.title : '' };
+}
+// Sem um toque no controle desde que a página abriu, o navegador da TV pode recusar o play com som: avisa o celular.
+function remoteTryPlay(v) {
+  remoteBlocked = false;
+  let p = null;
+  try { p = v.play(); } catch {}
+  if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError' && v.isConnected) { remoteBlocked = true; if (remoteHost) remoteHost.changed(); } });
+}
+async function remoteTvPlay(a) {
+  const c = state.courses.find((x) => String(x.id) === a.c);
+  if (!c || state.setup || document.querySelector('.m-login, .tvq')) return; // canal que esta TV não tem, ou TV ainda no login
+  closeSheet();
+  let lessons = (state.cachedLessons || {})[c.id] || (state.activeCourse === c ? state.lessons : null);
+  if (!lessons || !lessons.some((x) => String(x.id) === a.l)) {
+    lessons = await api.getLessons(c.id, false);
+    (state.cachedLessons ||= {})[c.id] = lessons;
+  }
+  const l = lessons.find((x) => String(x.id) === a.l);
+  if (!l) return;
+  // o celular manda de onde continuar (o progresso dele pode ser mais novo que o desta TV)
+  if (a.pos > 0) (state.progress[c.id] ||= {})[l.id] = { ...(state.progress[c.id][l.id] || {}), pos: a.pos, done: false };
+  if (state.activeCourse !== c) { state.activeSection = null; state.lessonsQuery = ''; state.lessonFav = false; state.lessonStatus = ''; state.lessonsShown = 200; state.materials = []; }
+  state._lessonTok = {}; state.loadingLessons = false; state.kindPick = null;
+  state.activeCourse = c; state.lessons = lessons; state.playerLesson = l;
+  render();
+  const v = document.getElementById('m-video');
+  if (v) remoteTryPlay(v);
+}
+async function remoteTvCommand(cmd) {
+  const a = cmd.a || {};
+  if (cmd.t === 'play') return remoteTvPlay(a);
+  const v = document.getElementById('m-video');
+  if (!state.playerLesson || !v) return;
+  document.getElementById('m-p-ui')?.dispatchEvent(new Event('input')); // mostra os controles na TV por uns segundos
+  const end = document.getElementById('p-end');
+  if (cmd.t === 'pause') v.pause();
+  else if (cmd.t === 'resume' || cmd.t === 'toggle') {
+    if (cmd.t === 'toggle' && !v.paused) v.pause();
+    else if (end) end.querySelector('#pe-replay').click();
+    else remoteTryPlay(v);
+  } else if (cmd.t === 'seek') {
+    const d = v.duration;
+    if (!d || !isFinite(d)) return;
+    if (end) end.remove();
+    v.currentTime = Math.max(0, Math.min(d - 2, a.to != null ? a.to : v.currentTime + a.by));
+  } else if (cmd.t === 'next') (document.getElementById('pe-next') || document.getElementById('p-next'))?.click();
+  else if (cmd.t === 'stop') document.getElementById('p-back')?.click();
+}
+// ---- celular ----
+const remoteStatus = (tv) => (tv.state.st === 'idle' ? t('m.rc.st.idle') : `${t('m.rc.st.' + tv.state.st)} · ${tv.state.title}`);
+function remoteListHtml() {
+  const tvs = remoteClient ? remoteClient.tvs() : [];
+  if (!tvs.length) return `<div class="tv-dev"><span><small>${t('m.rc.none')}</small></span></div>`;
+  return tvs.map((tv) => `<div class="tv-dev"><i class="ks-ic" style="--h:150">${icons.tv()}</i><span><b>${esc(tv.name)}</b><small>${esc(remoteStatus(tv))}</small></span><button class="m-btn secondary sm" data-rc-open="${esc(tv.id)}">${t('m.rc.open')}</button></div>`).join('');
+}
+function bindRemoteList() {
+  document.querySelectorAll('[data-rc-open]').forEach((b) => { b.onclick = () => openRemote(b.dataset.rcOpen); });
+}
+function remoteChanged(kind) {
+  remoteBarSync();
+  if (remoteSheetPaint) remoteSheetPaint();
+  const list = document.getElementById('rc-list');
+  if (list) { const html = remoteListHtml(); if (list._h !== html) { list._h = html; list.innerHTML = html; bindRemoteList(); } }
+  if (kind !== 'list') return;
+  document.getElementById('p-tv')?.classList.toggle('rc-off', !remoteOn());
+  // detalhe do canal aberto: o botão "Tocar na TV" aparece ou some
+  if (state.activeCourse && !state.playerLesson && !state.setup && !document.getElementById('m-sheet') && document.getElementById('l-search') && !(document.activeElement && document.activeElement.matches('[data-lf]'))) {
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+  }
+}
+// Faixa "Na TV": aparece em qualquer tela enquanto alguma TV toca; abre o controle.
+function remoteBarSync() {
+  if (TV || !remoteClient) return;
+  const tv = remoteClient.tvs().find((x) => x.state.st !== 'idle');
+  const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login');
+  let el = document.getElementById('m-tvbar');
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('button'); el.id = 'm-tvbar'; el.className = 'm-tvbar'; document.body.appendChild(el); }
+  el.onclick = () => openRemote(tv.id);
+  const html = `<i>${icons.tv()}</i><span><small>${esc(t('m.rc.bar', { tv: tv.name }))} · ${t('m.rc.st.' + tv.state.st)}</small><b>${esc(tv.state.title)}</b></span>`;
+  if (el._h !== html) { el._h = html; el.innerHTML = html; }
+}
+function remotePickTv(then) {
+  const tvs = remoteClient ? remoteClient.tvs() : [];
+  if (!tvs.length) return;
+  if (tvs.length === 1) { then(tvs[0]); return; }
+  openSheet(`<div class="m-sheet-head"><div><h3>${t('m.rc.pick')}</h3></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
+    <div class="rc-tvs">${tvs.map((tv) => `<button class="rc-tv" data-rc-tv="${esc(tv.id)}"><i class="ks-ic" style="--h:150">${icons.tv()}</i><span><b>${esc(tv.name)}</b><small>${esc(remoteStatus(tv))}</small></span></button>`).join('')}</div>`,
+  (el) => el.querySelectorAll('[data-rc-tv]').forEach((b) => { b.onclick = () => { const tv = remoteClient.get(b.dataset.rcTv); closeSheet(); if (tv) then(tv); }; }));
+}
+// Manda o vídeo para a TV e abre o controle. `pos`: de onde continuar (padrão: o progresso guardado aqui).
+function remotePlayOn(c, l, pos, before) {
+  remotePickTv((tv) => {
+    const p = (state.progress[c.id] || {})[l.id];
+    const at = pos != null ? pos : p && !p.done && p.pos > 5 ? p.pos : 0;
+    if (before) before();
+    const ui = openRemote(tv.id, { l: String(l.id), title: l.title, sub: c.title });
+    remoteClient.send(tv.id, 'play', { c: c.id, l: l.id, pos: at }).catch((e) => ui.fail(e));
+  });
+}
+// Folha de controle. `pending`: vídeo que acabou de ser enviado e a TV ainda não confirmou.
+function openRemote(tvId, pending) {
+  let hold = pending ? { ...pending, until: Date.now() + 20000 } : null;
+  let opt = null;   // o que o último toque deve causar, mostrado até a TV confirmar: { st, pos, beat, until }
+  let drag = false, err = '';
+  const stopWatch = remoteClient.watch(tvId);
+  const sheet = openSheet(`<div class="rc" id="rc">
+    <div class="m-sheet-head"><i class="ks-ic" style="--h:150">${icons.tv()}</i><div><h3 id="rc-tv"></h3><small id="rc-st"></small></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
+    <div class="rc-now"><b id="rc-title"></b><span id="rc-sub"></span></div>
+    <div class="rc-seek"><input id="rc-seek" class="m-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="${t('m.rc.seek')}" style="--played:0%;--buf:0%"><div class="rc-times"><span id="rc-pos">0:00</span><span id="rc-dur">0:00</span></div></div>
+    <div class="rc-main">
+      <button class="rc-btn" id="rc-rew" aria-label="${t('m.rc.rew')}">${icons.rew10()}</button>
+      <button class="rc-play" id="rc-toggle" aria-label="${t('m.rc.playPause')}"></button>
+      <button class="rc-btn" id="rc-fwd" aria-label="${t('m.rc.fwd')}">${icons.fwd10()}</button>
+    </div>
+    <div class="rc-row"><button class="m-btn secondary" id="rc-next">${t('m.rc.next')}</button><button class="m-btn secondary" id="rc-stop">${t('m.rc.stop')}</button></div>
+    <p class="rc-msg" id="rc-msg" role="status"></p>
+  </div>`);
+  const $ = (id) => sheet.querySelector('#' + id);
+  const box = $('rc'), seek = $('rc-seek');
+  const view = () => { // estado para mostrar: o da TV, com o efeito do último toque por cima enquanto ela não confirma
+    const tv = remoteClient.get(tvId);
+    if (!tv) return null;
+    if (opt && (tv.beat !== opt.beat || Date.now() > opt.until)) opt = null;
+    const s = tv.state;
+    const pos = opt && opt.pos != null ? opt.pos : estimatePos(s, tv.seenAt, Date.now());
+    return { tv, s, st: (opt && opt.st) || s.st, pos };
+  };
+  let icon = '';
+  const paint = () => {
+    if (!sheet.isConnected) return;
+    const v = view();
+    box.classList.toggle('off', !v);
+    if (!v) { $('rc-st').textContent = t('m.rc.gone'); return; }
+    const { tv, s } = v;
+    if (hold && ((s.st !== 'idle' && s.l === hold.l) || Date.now() > hold.until)) { if (s.st === 'idle') err = t('m.rc.noAnswer'); hold = null; }
+    const idle = s.st === 'idle';
+    $('rc-tv').textContent = tv.name;
+    $('rc-st').textContent = hold ? t('m.rc.sending') : t('m.rc.st.' + v.st);
+    $('rc-title').textContent = hold ? hold.title : idle ? t('m.rc.idleT') : s.title;
+    $('rc-sub').textContent = hold ? hold.sub : idle ? t('m.rc.idleD') : s.sub;
+    box.classList.toggle('idle', idle || !!hold);
+    const live = !idle && !hold;
+    const dur = live ? s.dur : 0, pos = live ? v.pos : 0;
+    if (!drag) { seek.value = dur ? (pos / dur) * 1000 : 0; $('rc-pos').textContent = fmtTime(pos); }
+    seek.style.setProperty('--played', (dur ? (Number(seek.value) / 10) : 0) + '%');
+    $('rc-dur').textContent = fmtTime(dur);
+    const want = v.st === 'playing' || v.st === 'loading' ? 'pause' : 'play';
+    if (icon !== want) { icon = want; $('rc-toggle').innerHTML = want === 'pause' ? icons.pause(30) : icons.play(30); }
+    $('rc-next').disabled = !live || !s.next;
+    $('rc-next').title = s.next || '';
+    for (const id of ['rc-rew', 'rc-fwd', 'rc-toggle', 'rc-stop', 'rc-seek']) $(id).disabled = !live;
+    $('rc-msg').textContent = err || (live && (s.st === 'blocked' || s.st === 'error') ? t('m.rc.hint.' + s.st) : '');
+  };
+  const fail = (e) => { hold = null; opt = null; err = t('m.rc.err', { msg: (e && e.message) || String(e) }); paint(); };
+  const send = (type, args, expect) => {
+    const v = view();
+    if (!v) return;
+    err = '';
+    opt = { st: v.st, pos: null, ...expect, beat: v.tv.beat, until: Date.now() + 5000 };
+    paint();
+    remoteClient.send(tvId, type, args).catch(fail);
+  };
+  $('rc-toggle').onclick = () => { const v = view(); if (!v) return; const playing = v.st === 'playing' || v.st === 'loading'; send(playing ? 'pause' : 'resume', null, { st: playing ? 'paused' : 'playing', pos: playing ? v.pos : null }); };
+  const jump = (by) => { const v = view(); if (!v || !v.s.dur) return; send('seek', { by }, { pos: Math.max(0, Math.min(v.s.dur, v.pos + by)) }); };
+  $('rc-rew').onclick = () => jump(-10);
+  $('rc-fwd').onclick = () => jump(10);
+  seek.addEventListener('pointerdown', () => { drag = true; });
+  seek.oninput = () => { const v = view(); drag = true; if (v) $('rc-pos').textContent = fmtTime((seek.value / 1000) * v.s.dur); seek.style.setProperty('--played', seek.value / 10 + '%'); };
+  seek.onchange = () => { const v = view(); drag = false; if (v && v.s.dur) { const to = (seek.value / 1000) * v.s.dur; send('seek', { to }, { pos: to }); } };
+  $('rc-next').onclick = () => send('next', null, { st: 'loading' });
+  $('rc-stop').onclick = () => { remoteClient.send(tvId, 'stop').catch(() => {}); closeSheet(); };
+  const tick = setInterval(paint, 500);
+  remoteSheetPaint = paint;
+  sheet._onClose = () => { stopWatch(); clearInterval(tick); if (remoteSheetPaint === paint) remoteSheetPaint = null; };
+  paint();
+  return { fail };
+}
+
 // Fonte do vídeo do player. Hoje é sempre uma URL: o arquivo baixado ('file') ou o streaming do Telegram servido
 // pelo service worker ('sw'). O player só conhece `attach(video)`, que liga a fonte e devolve como desligá-la; uma
 // fonte por Media Source (para TV cujo player nativo busca a URL por fora do service worker) entra aqui depois,
@@ -1748,10 +2119,12 @@ function playerSource(c, l) {
   return { kind: local ? 'file' : 'sw', url, direct, attach: direct };
 }
 let playerDetach = null;
+let playerTimer = null; // gravação periódica do progresso do player aberto
 const MEDIA_ERR = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
 
 function renderPlayer() {
   if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
+  clearInterval(playerTimer); // trocar de vídeo por fora dos botões do player (comando do celular) não deixa o anterior gravando
   const l = state.playerLesson;
   const c = state.activeCourse;
   const idx = state.lessons.findIndex((x) => x.id === l.id);
@@ -1776,6 +2149,7 @@ function renderPlayer() {
             <div class="m-muted p-sub">${esc(c.title)}</div>
           </div>
           <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          ${!TV && remoteClient ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
           ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
           <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
           <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
@@ -1876,6 +2250,13 @@ function renderPlayer() {
     api.setProgress(c.id, l.id, { pos: video.currentTime, dur: video.duration, done });
   };
   const timer = setInterval(saveProg, 5000);
+  playerTimer = timer;
+  if (remoteHost) { // TV: o celular acompanha o que acontece aqui
+    ['playing', 'pause', 'ended', 'loadedmetadata', 'waiting', 'canplay', 'error', 'ratechange'].forEach((ev) => video.addEventListener(ev, () => remoteHost.changed()));
+    video.addEventListener('seeked', () => remoteHost.changed(true));
+    video.addEventListener('playing', () => { remoteBlocked = false; });
+    remoteHost.changed();
+  }
 
   // Barra com 3 faixas: já assistido, já carregado (buffer) e o resto.
   const bufInfo = document.getElementById('p-buf-info');
@@ -1926,8 +2307,15 @@ function renderPlayer() {
     let wantPaused = false;
     const realPlay = video.play.bind(video);
     video.play = (...a) => { wantPaused = false; return realPlay(...a); };
-    video.addEventListener('pause', () => { wantPaused = !video.ended; });
+    // só conta o pause pedido pelo app (botão, tecla, celular): um 'pause' que o navegador dispara sozinho ao
+    // trocar a fonte ou esperar buffer não pode travar o início automático do vídeo
+    const realPause = video.pause.bind(video);
+    video.pause = () => { wantPaused = true; return realPause(); };
+    video.addEventListener('ended', () => { wantPaused = false; });
+    video.addEventListener('emptied', () => { wantPaused = false; });
     video.addEventListener('play', () => { if (wantPaused) video.pause(); });
+    // início: se o navegador não der o play automático quando o vídeo fica pronto, o app dá
+    video.addEventListener('canplay', () => { if (video.paused && !wantPaused && video.currentTime < 1 && !video.ended) realPlay().catch(() => {}); });
   }
   ui.addEventListener('click', (e) => { if (e.target === ui) tapVideo(e); else showUi(); });
   ui.addEventListener('input', showUi);
@@ -2020,6 +2408,10 @@ function renderPlayer() {
   };
 
   document.getElementById('p-notes').onclick = (e) => { e.stopPropagation(); openNotes(c, l, video); };
+  { // continuar na TV de onde está: pausa aqui, fecha o player e abre o controle
+    const b = document.getElementById('p-tv');
+    if (b) b.onclick = (e) => { e.stopPropagation(); remotePlayOn(c, l, video.currentTime || 0, () => { video.pause(); document.getElementById('p-back')?.click(); }); };
+  }
 
   if (next) {
     document.getElementById('p-next').onclick = (e) => {
@@ -2064,8 +2456,27 @@ function renderPlayer() {
     video.addEventListener('play', syncIcon);
     video.addEventListener('pause', syncIcon);
     const nextBtn = document.getElementById('p-next');
-    let armed = false; // ▼ põe "Próximo" em foco; OK confirma, ▲ desiste
-    const arm = (on) => { armed = !!(on && nextBtn); if (nextBtn) nextBtn.classList.toggle('tv-focus', armed); };
+    // Foco nos controles, como nos apps de streaming: ▲▼ trocam de linha (voltar · play · barra · próximo), ◀▶ andam
+    // entre os botões da linha e só avançam/retrocedem o vídeo quando o foco está na barra de progresso.
+    const pRows = () => [['p-back', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-next']]
+      .map((r) => r.map((id) => document.getElementById(id)).filter((el) => el && el.offsetParent !== null)).filter((r) => r.length);
+    let pFocus = playBtn;
+    const pSet = (el) => { pFocus = el || playBtn; ui.querySelectorAll('.tv-focus').forEach((x) => x.classList.remove('tv-focus')); pFocus.classList.add('tv-focus'); };
+    const pMove = (a) => {
+      const rows = pRows();
+      let r = rows.findIndex((row) => row.includes(pFocus)), c = r < 0 ? 0 : rows[r].indexOf(pFocus);
+      if (r < 0) { pSet(playBtn); return; }
+      if (a === 'up' || a === 'down') {
+        const nr = Math.max(0, Math.min(rows.length - 1, r + (a === 'up' ? -1 : 1)));
+        if (nr === r) return;
+        const row = rows[nr];
+        pSet(row.includes(playBtn) ? playBtn : row[0]); // linha de cima: cai no Voltar; a do meio: no play
+      } else {
+        const nc = Math.max(0, Math.min(rows[r].length - 1, c + (a === 'left' ? -1 : 1)));
+        pSet(rows[r][nc]);
+      }
+    };
+    pSet(playBtn);
     // Segurar ◀ ▶: o destino vai sendo somado na tela e o vídeo só pula quando a tecla solta (um pedido só ao Telegram).
     let target = null, reps = 0, lastPress = 0, commitT = null;
     const commit = () => {
@@ -2095,24 +2506,27 @@ function renderPlayer() {
     tvSet({
       playerKey: (a, e) => {
         if (state.playerLesson !== l) return false;
-        if (a === 'back' || a === 'backspace' || a === 'stop') {
-          if (armed) arm(false); else { commit(); document.getElementById('p-back').click(); }
-          return true;
-        }
+        if (a === 'back' || a === 'backspace' || a === 'stop') { commit(); document.getElementById('p-back').click(); return true; }
+        const hidden = ui.classList.contains('hidden');
         showUi();
-        if (a === 'ok' || a === 'playpause') {
-          if (armed) nextBtn.click();
-          else if (!retryBtn.classList.contains('hidden') && !loading.classList.contains('hidden')) retryBtn.click();
-          else playBtn.click();
-          return true;
-        }
+        if (a === 'playpause') { playBtn.click(); return true; }
         if (a === 'play') { video.play().catch(() => {}); return true; }
         if (a === 'pause') { video.pause(); return true; }
-        if (a === 'left' || a === 'right') { arm(false); nudge(a === 'left' ? -1 : 1, e.repeat); return true; }
-        if (a === 'rw' || a === 'ff') { arm(false); nudge(a === 'rw' ? -1 : 1, e.repeat, 30); return true; }
-        if (a === 'down') { arm(true); return true; }
-        if (a === 'up') { arm(false); return true; }
+        if (a === 'rw' || a === 'ff') { nudge(a === 'rw' ? -1 : 1, e.repeat, 30); return true; }
         if (a === 'next' && nextBtn) { nextBtn.click(); return true; }
+        if (a === 'ok') {
+          if (!retryBtn.classList.contains('hidden') && !loading.classList.contains('hidden')) retryBtn.click();
+          else if (hidden || pFocus === seek) playBtn.click(); // controles escondidos, ou na barra: OK pausa/toca
+          else pFocus.click();
+          if (pFocus.isConnected) pSet(pFocus);
+          return true;
+        }
+        if (['left', 'right', 'up', 'down'].includes(a)) {
+          if (hidden) return true; // a primeira tecla só mostra os controles
+          if ((a === 'left' || a === 'right') && pFocus === seek) nudge(a === 'left' ? -1 : 1, e.repeat);
+          else pMove(a);
+          return true;
+        }
         return false;
       },
       playerKeyUp: (a) => { if (target != null && ['left', 'right', 'rw', 'ff'].includes(a)) commit(); },
@@ -2194,6 +2608,8 @@ async function checkUpdateNow() {
 function refreshUpdateMsg() { const el = document.getElementById('upd-msg'); if (el) el.textContent = state.updMsg || ''; }
 
 function render() {
+  if (remoteHost) remoteHost.changed(); // TV: fechou ou abriu o player
+  else if (remoteClient) Promise.resolve().then(remoteBarSync);
   if (state.setup) return renderSetup(); // primeiro acesso (ou "Refazer a apresentação") por cima do app
   if (state.playerLesson) { audioPause(); return renderPlayer(); }
   if (state.activeCourse) {
@@ -2271,8 +2687,10 @@ function bindMainEvents() {
   });
   document.getElementById('btn-go-account')?.addEventListener('click', () => { state.tab = 'account'; render(); });
   root.querySelectorAll('.tvs [data-osk]').forEach((el) => { el.onclick = () => tvSearchKey(el.dataset.osk); });
+  document.getElementById('btn-tv-enter')?.addEventListener('click', () => { localStorage.setItem('lectern-tv', '1'); location.replace(location.pathname + '?tv=1'); });
   document.getElementById('btn-tv-exit')?.addEventListener('click', () => { localStorage.setItem('lectern-tv', '0'); location.replace(location.pathname); });
   document.getElementById('btn-tv-pair')?.addEventListener('click', openTvPair);
+  if (document.getElementById('rc-list')) { bindRemoteList(); if (remoteClient) remoteClient.refresh(); }
   if (document.getElementById('tv-list')) {
     bindTvList();
     if (!state._tvListAt || Date.now() - state._tvListAt > 30000) { state._tvListAt = Date.now(); tvListLoad(); }
@@ -2534,6 +2952,11 @@ function bindMainEvents() {
 
 function bindCourseDetail() {
   document.getElementById('btn-back-course').onclick = () => { state.activeCourse = null; state.lessonsQuery = ''; state.lessonsShown = 200; render(); };
+  document.querySelectorAll('[data-tvf-cat]').forEach((el) => { el.onclick = () => { state.tvf.cat = el.dataset.tvfCat; state.activeSection = null; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; });
+  { const sb = document.getElementById('tvf-sort'); if (sb) sb.onclick = () => { const order = ['new', 'az', 'year', ...(state.hasTmdb ? ['rate'] : [])]; state.tvf.sort = order[(order.indexOf(state.tvf.sort) + 1) % order.length]; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; }
+  document.querySelectorAll('[data-tvf-sort]').forEach((el) => { el.onclick = () => { state.tvf.sort = el.dataset.tvfSort; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; });
+  if (document.querySelector('.tvf-card')) tvfEnrich();
+  { const first = document.querySelector('.tvf-row .tvf-card'); if (first) tvfInfo(document.querySelector('.tvf-row .tvf-card.tv-focus') || first); }
   document.querySelectorAll('[data-lf]').forEach((el) => { el.onchange = () => { state.lessonFilter[el.dataset.lf] = el.value; state.lessonsShown = 200; render(); }; });
   if (state._visible && state._visible.length) {
     const flush = () => {
@@ -2574,6 +2997,7 @@ function bindCourseDetail() {
   document.querySelectorAll('[data-info-lesson]').forEach((el) => {
     el.onclick = (e) => { e.stopPropagation(); const l = state.lessons.find((x) => x.id === Number(el.dataset.infoLesson)); if (l) openInfo(state.activeCourse, l); };
   });
+  { const b = document.getElementById('btn-tv-play'); if (b) b.onclick = () => { const l = state.lessons.find((x) => x.id === Number(b.dataset.tvLesson)); if (l) remotePlayOn(state.activeCourse, l); }; }
   document.querySelectorAll('[data-play-lesson]').forEach((el) => {
     el.onclick = (e) => {
       if (e.target.closest('[data-info-lesson]')) return;
@@ -2640,3 +3064,22 @@ tvInit({
 });
 
 boot().finally(() => window.dispatchEvent(new Event('lectern:ready')));
+
+// ---- TV: botão Voltar do controle ----
+// O navegador da LG trata o Voltar como "página anterior" e sairia do app. Fica sempre uma entrada extra no
+// histórico: ao voltar nela, o app faz o seu próprio "voltar" (fecha o player, sai do canal) e repõe a entrada.
+// Na tela inicial, um segundo Voltar em 2 s sai de verdade.
+if (TV && typeof history !== 'undefined' && history.pushState) {
+  let lastKeyBack = 0, lastRootBack = 0;
+  window.addEventListener('keydown', (e) => { if (e.isTrusted && (e.keyCode === 461 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack')) lastKeyBack = Date.now(); }, true);
+  try { history.pushState({ lecternTv: 1 }, ''); } catch {}
+  window.addEventListener('popstate', () => {
+    const now = Date.now();
+    if (now - lastKeyBack < 600) { try { history.pushState({ lecternTv: 1 }, ''); } catch {} return; } // a tecla já chegou à página e foi tratada
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'keyCode', { get: () => 27 });
+    const handled = !window.dispatchEvent(ev);
+    if (handled || now - lastRootBack > 2000) { if (!handled) lastRootBack = now; try { history.pushState({ lecternTv: 1 }, ''); } catch {} return; }
+    history.back(); // segundo Voltar na tela inicial: sai do app
+  });
+}

@@ -1323,3 +1323,209 @@ ok('design: tokens com contraste AA nos dois temas', () => {
     assert.ok(ratio(th['ds-brand-ink'], th['ds-brand']) >= 4.5, `${name}: texto sobre a marca`);
   }
 });
+
+// ---------------- Celular como controle remoto da TV ----------------
+const REAL_FETCH = global.fetch;
+ok('remoto: formato dos comandos e número de ordem', async () => {
+  const R = await import('../mobile/src/ui/tv-remote.js');
+  assert.deepStrictEqual(R.makeCommand('play', { c: 12, l: 345, pos: 61.7 }, 1000), { n: 1000, t: 'play', a: { c: '12', l: '345', pos: 61 } });
+  assert.deepStrictEqual(R.makeCommand('play', { c: '12', l: '345' }, 5), { n: 5, t: 'play', a: { c: '12', l: '345' } }, 'sem posição: a TV usa a que tem guardada');
+  assert.strictEqual(R.makeCommand('play', { c: '12' }, 5), null, 'tocar sem dizer o vídeo não vale');
+  assert.deepStrictEqual(R.makeCommand('seek', { to: 90.9 }, 6), { n: 6, t: 'seek', a: { to: 90 } });
+  assert.deepStrictEqual(R.makeCommand('seek', { by: -10 }, 7), { n: 7, t: 'seek', a: { by: -10 } });
+  assert.deepStrictEqual(R.makeCommand('seek', { by: 99999 }, 7).a, { by: 600 }, 'salto relativo tem teto');
+  assert.strictEqual(R.makeCommand('seek', {}, 7), null);
+  assert.strictEqual(R.makeCommand('seek', { to: -3 }, 7), null);
+  assert.deepStrictEqual(R.makeCommand('pause', { lixo: 1 }, 8), { n: 8, t: 'pause' }, 'argumento a mais é descartado');
+  for (const t of ['toggle', 'resume', 'next', 'stop']) assert.ok(R.makeCommand(t, null, 9));
+  assert.strictEqual(R.makeCommand('formatar', null, 9), null, 'comando desconhecido');
+  assert.strictEqual(R.makeCommand('pause', null, 0), null, 'sem número de ordem');
+  assert.strictEqual(R.makeCommand('pause', null, 'x'), null);
+  // ordem: relógio do celular, mas nunca abaixo do que a TV já confirmou nem do último enviado
+  assert.strictEqual(R.nextSeq(5000, 0, undefined), 5000);
+  assert.strictEqual(R.nextSeq(5000, 9000, 100), 9001, 'celular com relógio atrasado continua na frente do que a TV já viu');
+  assert.strictEqual(R.nextSeq(5000, 0, 5000), 5001, 'dois toques no mesmo milissegundo');
+  let list = [];
+  for (let i = 1; i <= 9; i++) list = R.pushCommand(list, R.makeCommand('pause', null, i));
+  assert.deepStrictEqual(list.map((c) => c.n), [4, 5, 6, 7, 8, 9], 'o documento guarda só os últimos');
+  const id = R.newTvId(Uint8Array.from({ length: 22 }, (_, i) => i * 11));
+  assert.ok(R.validTvId(id) && id.length === 22);
+  assert.ok(!R.validTvId('curto') && !R.validTvId('../../users/x/sync/state00'), 'id não pode virar caminho');
+  assert.strictEqual(R.tvName('Mozilla/5.0 (Web0S; Linux/SmartTV) Chrome/87'), 'TV LG');
+  assert.strictEqual(R.tvName('Mozilla/5.0 (Windows NT 10.0)'), 'TV');
+});
+
+ok('remoto: a TV executa cada comando uma vez, na ordem, e ignora o que é anterior a ela ligar', async () => {
+  const { takeCommands, makeCommand } = await import('../mobile/src/ui/tv-remote.js');
+  const c = (t, n, a) => makeCommand(t, a, n);
+  assert.deepStrictEqual(takeCommands(null, null), { cmds: [], lastN: 0 });
+  // TV acabou de abrir e o documento tem um "tocar" de ontem: não dispara
+  let r = takeCommands({ cmds: [c('play', 100, { c: '1', l: '2' }), c('pause', 101)] }, null);
+  assert.deepStrictEqual(r, { cmds: [], lastN: 101 });
+  // chegam dois novos fora de ordem, junto com os antigos
+  r = takeCommands({ cmds: [c('pause', 101), c('seek', 103, { by: 10 }), c('resume', 102)] }, r.lastN);
+  assert.deepStrictEqual(r.cmds.map((x) => x.n + x.t), ['102resume', '103seek']);
+  assert.strictEqual(r.lastN, 103);
+  // a mesma leitura de novo (o celular não escreveu nada): nada a fazer
+  assert.deepStrictEqual(takeCommands({ cmds: [c('pause', 101), c('seek', 103, { by: 10 }), c('resume', 102)] }, r.lastN).cmds, []);
+  // número repetido no mesmo documento vale uma vez; lixo e comando inválido são pulados
+  r = takeCommands({ cmds: [c('next', 110), c('next', 110), null, { n: 111, t: 'apagar' }, { n: 112, t: 'seek', a: {} }, { t: 'pause' }, c('stop', 113)] }, 103);
+  assert.deepStrictEqual(r.cmds.map((x) => x.n + x.t), ['110next', '113stop']);
+  assert.strictEqual(r.lastN, 113);
+  // outro celular sobrescreve o documento com uma lista só dele, de número menor: nada é reexecutado
+  r = takeCommands({ cmds: [c('pause', 50)] }, 113);
+  assert.deepStrictEqual(r, { cmds: [], lastN: 113 });
+  assert.deepStrictEqual(takeCommands({ cmds: 'x' }, 5), { cmds: [], lastN: 5 });
+});
+
+ok('remoto: presença da TV (some depois de 1 min sem sinal) e posição estimada no celular', async () => {
+  const R = await import('../mobile/src/ui/tv-remote.js');
+  const id = 'A'.repeat(22), id2 = 'B'.repeat(22);
+  const t0 = 1_000_000;
+  const tv = (beat, extra) => ({ id, name: 'TV LG', beat, at: t0, state: { st: 'idle' }, ...extra });
+  let r = R.trackPresence({}, [tv(1)], t0 + 2000);
+  assert.strictEqual(r.alive.length, 1, 'TV com sinal recente aparece na primeira leitura');
+  assert.strictEqual(r.alive[0].name, 'TV LG');
+  r = R.trackPresence(r.seen, [tv(1)], t0 + 59000);
+  assert.strictEqual(r.alive.length, 1);
+  r = R.trackPresence(r.seen, [tv(1)], t0 + 61000);
+  assert.strictEqual(r.alive.length, 0, 'mesmo batimento há mais de 1 min: sumiu');
+  r = R.trackPresence(r.seen, [tv(2)], t0 + 200000);
+  assert.strictEqual(r.alive.length, 1, 'batimento novo: voltou');
+  assert.strictEqual(r.alive[0].seenAt, t0 + 200000, 'conta a partir de quando o celular viu, não do relógio da TV');
+  // TV desligada há horas (documento velho na conta): não aparece
+  assert.strictEqual(R.trackPresence({}, [tv(1)], t0 + 3 * 3600 * 1000).alive.length, 0);
+  // relógio da TV adiantado um dia: aparece, mas some se o batimento não mudar
+  r = R.trackPresence({}, [tv(1, { at: t0 + 86400000 })], t0);
+  assert.strictEqual(r.alive.length, 1);
+  assert.strictEqual(R.trackPresence(r.seen, [tv(1, { at: t0 + 86400000 })], t0 + 61000).alive.length, 0);
+  // relógio da TV atrasado um dia: aparece assim que o celular vê o batimento mudar
+  r = R.trackPresence({}, [tv(1, { at: t0 - 86400000 })], t0);
+  assert.strictEqual(r.alive.length, 0);
+  assert.strictEqual(R.trackPresence(r.seen, [tv(2, { at: t0 - 86400000 + 20000 })], t0 + 20000).alive.length, 1);
+  // a TV avisou que fechou; id inválido e repetido não entram
+  assert.strictEqual(R.trackPresence({}, [tv(1, { off: true })], t0).alive.length, 0);
+  r = R.trackPresence({}, [tv(1), tv(1), { ...tv(1), id: 'x' }, { ...tv(1), id: id2 }], t0);
+  assert.deepStrictEqual(r.alive.map((x) => x.id), [id, id2]);
+  // estado: o que vier torto vira "nada tocando"; posição anda sozinha só enquanto toca
+  assert.deepStrictEqual(R.cleanState(null), { st: 'idle' });
+  assert.deepStrictEqual(R.cleanState({ st: 'voando', title: 'x' }), { st: 'idle' });
+  const playing = { st: 'playing', c: 1, l: 2, title: 'Ep 1', sub: 'Série', pos: 100, dur: 600, rate: 1.5, next: 'Ep 2' };
+  assert.deepStrictEqual(R.cleanState(playing), { ...playing, c: '1', l: '2' });
+  assert.strictEqual(R.estimatePos(playing, t0, t0 + 4000), 106, 'tocando a 1,5x: 4 s depois são 6 s de vídeo');
+  assert.strictEqual(R.estimatePos({ ...playing, st: 'paused' }, t0, t0 + 4000), 100);
+  assert.strictEqual(R.estimatePos(playing, t0, t0 + 3600000), 600, 'não passa do fim');
+  assert.strictEqual(R.estimatePos({ st: 'idle' }, t0, t0 + 4000), 0);
+  // a TV publica na hora quando o estado muda ou quando salta; a posição andando não conta
+  assert.strictEqual(R.stateSig(playing), R.stateSig({ ...playing, pos: 130 }));
+  assert.notStrictEqual(R.stateSig(playing), R.stateSig({ ...playing, st: 'paused' }));
+  assert.notStrictEqual(R.stateSig(playing, 0), R.stateSig(playing, 1));
+});
+
+ok('remoto: TV e celular de ponta a ponta sobre documentos em memória', async () => {
+  const docs = {};
+  let account = true; // a TV está numa conta Lectern?
+  const api = {
+    remoteTvPut: async (id, d) => { docs[`tv/${id}`] = JSON.parse(JSON.stringify(d)); return true; },
+    remoteTvGet: async (id) => docs[`tv/${id}`] || null,
+    remoteTvList: async () => Object.keys(docs).filter((k) => k.startsWith('tv/')).map((k) => ({ ...docs[k], id: k.split('/').pop() })),
+    remoteCmdPut: async (id, d) => { docs[`cmd/${id}`] = JSON.parse(JSON.stringify(d)); return true; },
+    remoteCmdGet: async (id) => docs[`cmd/${id}`] || null,
+  };
+  const saved = { window: global.window, document: global.document, localStorage: global.localStorage };
+  const ls = {};
+  global.window = { addEventListener() {}, removeEventListener() {} };
+  global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  global.localStorage = { getItem: (k) => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } };
+  const { startTvHost, createRemoteClient } = await import('../mobile/src/ui/remote.js');
+  const tvId = 'T'.repeat(22);
+  docs[`cmd/${tvId}`] = { cmds: [{ n: 5, t: 'play', a: { c: '9', l: '9' } }] }; // resto de uma sessão antiga
+  let playing = { st: 'idle' };
+  const got = [];
+  const host = startTvHost({
+    api, tvId, name: 'TV LG', enabled: () => account, getState: () => playing,
+    onCommand: async (cmd) => {
+      got.push(cmd.t + (cmd.a ? JSON.stringify(cmd.a) : ''));
+      if (cmd.t === 'play') playing = { st: 'playing', c: cmd.a.c, l: cmd.a.l, title: 'Aula 3', sub: 'Curso', pos: cmd.a.pos || 0, dur: 600, next: 'Aula 4' };
+      if (cmd.t === 'pause') playing = { ...playing, st: 'paused' };
+      if (cmd.t === 'stop') playing = { st: 'idle' };
+    },
+  });
+  const events = [];
+  const client = createRemoteClient({ api, onChange: (k) => events.push(k) });
+  const until = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 25)); } };
+  try {
+    await until(() => docs[`tv/${tvId}`]);
+    assert.deepStrictEqual(got, [], 'comando antigo não dispara ao ligar a TV');
+    assert.strictEqual(docs[`tv/${tvId}`].ack, 5);
+    await client.refresh();
+    assert.deepStrictEqual(client.tvs().map((x) => [x.name, x.state.st]), [['TV LG', 'idle']], 'a TV aparece sozinha no celular da mesma conta');
+    assert.ok(events.includes('list'));
+    await client.send(tvId, 'play', { c: '1', l: '12', pos: 300 });
+    await client.send(tvId, 'seek', { by: 10 });
+    await client.send(tvId, 'pause');
+    await until(() => got.length === 3);
+    assert.deepStrictEqual(got, ['play{"c":"1","l":"12","pos":300}', 'seek{"by":10}', 'pause'], 'três toques entre duas leituras da TV chegam todos, na ordem');
+    await until(() => docs[`tv/${tvId}`].state.st === 'paused');
+    await client.refresh();
+    assert.deepStrictEqual([client.get(tvId).state.st, client.get(tvId).state.title, client.get(tvId).state.next], ['paused', 'Aula 3', 'Aula 4'], 'o celular vê o que a TV está tocando');
+    await assert.rejects(() => client.send(tvId, 'dançar'), /BAD_COMMAND/);
+    await assert.rejects(() => client.send('Z'.repeat(22), 'pause'), /TV_GONE/);
+    await client.send(tvId, 'stop');
+    await until(() => got.length === 4 && docs[`tv/${tvId}`].state.st === 'idle');
+    // a TV saiu da conta Lectern: para de publicar e de obedecer
+    account = false;
+    const beat = docs[`tv/${tvId}`].beat;
+    docs[`cmd/${tvId}`] = { cmds: [{ n: Date.now() + 5000, t: 'play', a: { c: '1', l: '13' } }] };
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.strictEqual(got.length, 4, 'sem conta a TV não executa nada');
+    assert.strictEqual(docs[`tv/${tvId}`].beat, beat, 'e não publica presença');
+  } finally {
+    host.stop();
+    Object.assign(global, saved);
+    for (const k of Object.keys(saved)) if (saved[k] === undefined) delete global[k];
+  }
+});
+
+ok('remoto: documentos no Firestore ficam dentro da conta Lectern; sem conta nada é lido nem escrito', async () => {
+  const { SyncService } = require('../core/sync');
+  const store = {}; const calls = [];
+  // outros testes também trocam o `fetch` global e rodam ao mesmo tempo: espera a vez
+  while (global.fetch !== REAL_FETCH) await new Promise((r) => setTimeout(r, 5));
+  const realFetch = global.fetch;
+  global.fetch = async (url, o = {}) => {
+    const method = o.method || 'GET';
+    const path = String(url).split('/documents/')[1];
+    calls.push({ method, path, auth: !!(o.headers && o.headers.Authorization) });
+    if (method === 'PATCH') { store[path] = { name: 'x/' + path, fields: JSON.parse(o.body).fields }; return { ok: true, status: 200, json: async () => ({}) }; }
+    if (method === 'DELETE') { delete store[path]; return { ok: true, status: 200, json: async () => ({}) }; }
+    if (path.includes('?pageSize')) { const base = path.split('?')[0] + '/'; return { ok: true, status: 200, json: async () => ({ documents: Object.keys(store).filter((k) => k.startsWith(base)).map((k) => store[k]) }) }; }
+    return store[path] ? { ok: true, status: 200, json: async () => store[path] } : { ok: false, status: 404, json: async () => ({}) };
+  };
+  const mk = (uid) => {
+    const secrets = uid ? { syncRefresh: 'r', syncUid: uid } : {};
+    const s = new SyncService({ data: { sync: {} }, getSecret: (k) => secrets[k] || null, setSecret() {}, delSecret() {}, save() {} });
+    s._idToken = 't'; s._expires = Date.now() + 1e6;
+    return s;
+  };
+  const tvId = 'Ab3'.repeat(7) + 'Z';
+  try {
+    const tv = mk('u1'), phone = mk('u1'), other = mk('u2'), anon = mk(null);
+    assert.strictEqual(await tv.remotePut('tv', tvId, { name: 'TV LG', beat: 7, state: { st: 'idle' } }), true);
+    assert.deepStrictEqual(calls.pop(), { method: 'PATCH', path: `users/u1/tvs/${tvId}`, auth: true });
+    assert.deepStrictEqual(await phone.remoteList(), [{ name: 'TV LG', beat: 7, state: { st: 'idle' }, id: tvId }]);
+    assert.deepStrictEqual(await other.remoteList(), [], 'outra conta não vê a TV');
+    assert.deepStrictEqual(await anon.remoteList(), [], 'sem conta não lista nada (nem chama a rede)');
+    await phone.remotePut('cmd', tvId, { cmds: [{ n: 1, t: 'pause' }] });
+    assert.deepStrictEqual(calls.pop(), { method: 'PATCH', path: `users/u1/tvcmd/${tvId}`, auth: true });
+    assert.deepStrictEqual(await tv.remoteGet('cmd', tvId), { cmds: [{ n: 1, t: 'pause' }] });
+    assert.strictEqual(await other.remoteGet('cmd', tvId), null);
+    const n = calls.length;
+    assert.strictEqual(await anon.remotePut('tv', tvId, {}), false, 'sem conta a TV não publica');
+    assert.strictEqual(await anon.remotePut('cmd', tvId, { cmds: [] }), false);
+    assert.strictEqual(await anon.remoteGet('tv', tvId), null);
+    assert.strictEqual(await tv.remotePut('tv', '../sync/state', {}), false, 'id fora do formato não vira caminho');
+    assert.strictEqual(calls.length, n, 'nenhuma dessas chamou a rede');
+    assert.ok(calls.every((c) => c.auth && /^users\/u[12]\/(tvs|tvcmd)(\/|\?)/.test(c.path)), 'tudo autenticado e dentro de users/{uid}');
+  } finally { global.fetch = realFetch; }
+});

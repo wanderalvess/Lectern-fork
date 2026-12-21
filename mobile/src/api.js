@@ -50,6 +50,12 @@ export function createMobileApi() {
     // Código curto: TV e celular na mesma conta Lectern trocam o token por um documento temporário da conta.
     pairPublish: (token, code) => sync.pairPublish(token, code),
     pairFetch: (code) => sync.pairFetch(code),
+    // Celular como controle remoto da TV (documentos de estado e de comandos; ver mobile/src/ui/tv-remote.js).
+    remoteTvPut: (tvId, data) => sync.remotePut('tv', tvId, data),
+    remoteTvGet: (tvId) => sync.remoteGet('tv', tvId),
+    remoteTvList: () => sync.remoteList(),
+    remoteCmdPut: (tvId, data) => sync.remotePut('cmd', tvId, data),
+    remoteCmdGet: (tvId) => sync.remoteGet('cmd', tvId),
     acceptLoginToken: (token) => tg.acceptLoginToken(token),
     listSessions: () => tg.listSessions(),
     endSession: (hash) => tg.endSession(hash),

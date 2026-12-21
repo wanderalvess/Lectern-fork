@@ -14,6 +14,7 @@ const DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.proj
 // Pareamento da TV: documento temporário dentro da própria conta (as regras já liberam users/{uid}/**).
 const PAIR_DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/users/${uid}/tv/pair`;
 const PAIR_TTL = 45 * 1000; // o token de login do Telegram vale ~30 s
+const FS = `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents`;
 const MAX_JSON = 900 * 1024; // limite de 1 MB por documento do Firestore
 
 // Junta o estado local com o da nuvem, sem perder nada: progresso por aula vence quem
@@ -258,6 +259,46 @@ class SyncService {
     if (!this.signedIn) return false;
     try { await fetch(PAIR_DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + (await this._token()) } }); } catch {}
     return true;
+  }
+
+  // ---- Celular como controle remoto da TV ----
+  // Dois documentos por TV, dentro da conta Lectern (as regras de users/{uid}/** já valem): 'tv' (a TV escreve
+  // presença e estado, em users/{uid}/tvs/{id}) e 'cmd' (o celular escreve os comandos, em users/{uid}/tvcmd/{id}).
+  // Sem conta Lectern nada é lido nem escrito.
+  _remoteUrl(kind, tvId) {
+    const id = String(tvId || '');
+    if (!this.signedIn || !/^[A-Za-z0-9]{20,40}$/.test(id)) return null;
+    return `${FS}/users/${this.uid}/${kind === 'cmd' ? 'tvcmd' : 'tvs'}/${id}`;
+  }
+  async _remoteHeaders() {
+    return { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' };
+  }
+  async remotePut(kind, tvId, data) {
+    const url = this._remoteUrl(kind, tvId);
+    if (!url) return false;
+    const r = await fetch(url, { method: 'PATCH', keepalive: true, headers: await this._remoteHeaders(), body: JSON.stringify({ fields: { json: { stringValue: JSON.stringify(data || {}) }, at: { integerValue: String(Date.now()) } } }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return true;
+  }
+  async remoteGet(kind, tvId) {
+    const url = this._remoteUrl(kind, tvId);
+    if (!url) return null;
+    const r = await fetch(url, { headers: await this._remoteHeaders() });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const f = (await r.json()).fields || {};
+    try { return f.json ? JSON.parse(f.json.stringValue) : null; } catch { return null; }
+  }
+  // TVs da conta (ligadas ou não: quem decide é a presença, em tv-remote.js).
+  async remoteList() {
+    if (!this.signedIn) return [];
+    const r = await fetch(`${FS}/users/${this.uid}/tvs?pageSize=20`, { headers: await this._remoteHeaders() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const out = [];
+    for (const d of (await r.json()).documents || []) {
+      try { out.push({ ...JSON.parse(d.fields.json.stringValue), id: String(d.name).split('/').pop() }); } catch {}
+    }
+    return out;
   }
 
   // Esquecer o telefone: apaga neste aparelho e na conta (se estiver logada).

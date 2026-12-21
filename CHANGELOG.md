@@ -27,6 +27,13 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.4.0 — 2026-12-21
+- **Primeiro acesso novo**: apresentação, explicação de por que o Telegram pede o número, e a etapa "Montar sua biblioteca", que sugere o tipo de cada canal pelo nome (pode pular e fazer depois). Dicas no Início e "Refazer a apresentação" em Conta.
+- **Modo TV** na versão web (`/app/?tv=1`): navegação pelas setas do controle, login por QR aprovado no celular, vídeo por Media Source (o navegador da LG não toca de outro jeito), abertura e telas leves, tela sem descanso durante o vídeo.
+- **Canal de filmes na TV como catálogo**: grade de cartazes, versões dublada e legendada no mesmo cartão, categorias (continuar, idioma, gêneros) e ordenação.
+- **Celular como controle da TV**: com a mesma conta Lectern nos dois, "Tocar na TV" abre o vídeo na TV e o celular controla play/pause, posição, próximo e parar.
+- A aba de feeds passa a se chamar **Explorar**; ajustes para o Safari do iPhone (altura da tela e zoom nos campos).
+
 ### 3.3.0 — 2026-12-20
 - **Baixar para ver depois:** botão de baixar em cada episódio, vídeo, aula e faixa de áudio, e **Baixar todos** na página da série. Os baixados abrem na hora e tocam sem internet. Filtro **Baixados** na lista.
 - Downloads em segundo plano (notificação com progresso), retomam de onde pararam e só usam dados móveis se você permitir (opção **Baixar só no Wi-Fi**).

@@ -70,7 +70,13 @@ const lessons = Array.from({ length: 12 }, (_, i) => ({
   id: 10 + i, courseId: '1', title: `${Math.floor(i / 4) + 1}.${(i % 4) + 1} - Aula de exemplo ${i + 1}`,
   duration: 600 + i * 70, size: 1e8, section: `Módulo ${Math.floor(i / 4) + 1}`, caption: '',
 }));
-const sync = { email: 'wanderson@exemplo.com', lastSync: Date.now() - 2 * 60 * 1000 };
+// Controle remoto de exemplo: os "documentos" ficam no localStorage, que duas abas desta página dividem. Abra uma aba
+// com `?tv=1` (a TV) e outra com `?tv=0` (o celular). `?noacc`: sem conta Lectern (o controle remoto fica desligado).
+const NOACC = typeof location !== 'undefined' && location.search.includes('noacc');
+const rKey = (kind, id) => `mock-remote/${kind}/${id}`;
+const rGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const rSet = (k, v) => { localStorage.setItem(k, JSON.stringify(v)); return true; };
+const sync = NOACC ? {} : { email: 'wanderson@exemplo.com', lastSync: Date.now() - 2 * 60 * 1000 };
 const settings = { lang: 'pt', autoNext: true, wifiOnly: true, includeGroups: false, rate: 1 };
 const noop = async () => true;
 
@@ -194,6 +200,11 @@ window.api = {
   qrLoginStop: async () => { clearInterval(qrT); },
   pairPublish: async (token, code) => { pair = { token, code }; return true; },
   pairFetch: async (code) => (pair && pair.code === code ? pair.token : code === '1234' ? 'AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tng' : null),
+  remoteTvPut: async (id, data) => (NOACC ? false : rSet(rKey('tv', id), data)),
+  remoteTvGet: async (id) => (NOACC ? null : rGet(rKey('tv', id))),
+  remoteTvList: async () => (NOACC ? [] : Object.keys(localStorage).filter((k) => k.startsWith('mock-remote/tv/')).map((k) => ({ ...rGet(k), id: k.split('/').pop() }))),
+  remoteCmdPut: async (id, data) => (NOACC ? false : rSet(rKey('cmd', id), data)),
+  remoteCmdGet: async (id) => (NOACC ? null : rGet(rKey('cmd', id))),
   acceptLoginToken: async () => { await new Promise((r) => setTimeout(r, 700)); const s = { hash: String(100 + tvs.length), device: 'Lectern TV', platform: 'Web', app: 'Lectern', where: 'Brasil', current: false }; tvs.push(s); return s; },
   listSessions: async () => [{ hash: '1', device: 'Este celular', current: true }, ...tvs],
   endSession: async (hash) => { tvs = tvs.filter((x) => x.hash !== hash); return true; },
