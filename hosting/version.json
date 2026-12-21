@@ -1,13 +1,13 @@
 {
-    "versionCode":  16,
-    "versionName":  "3.3.0",
+    "versionCode":  17,
+    "versionName":  "3.4.0",
     "url":  "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes":  "Baixe vídeos e áudios para ver offline (e Baixar todos); nova seção Armazenamento nos Ajustes; notícias, fotos e listas do Explorar ficam salvas no aparelho.",
+    "notes":  "Primeiro acesso novo, com a etapa Montar sua biblioteca; o celular vira controle da TV (Tocar na TV, com a mesma conta Lectern nos dois); a aba de feeds agora se chama Explorar.",
     "desktop":  {
                     "version":  "1.3.0",
                     "url":  "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.3.0",
                     "notes":  "Nova tela Explorar (notícias, fotos e áudio dos seus canais), tipos de canal Receitas e Vagas e seletor de tipo na Biblioteca."
                 },
     "apk":  "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256":  "0cea944c4e65024d20cca752c386b38c51dce9d931b812193efdc981d62322d5"
+    "sha256":  "f1d00c13d7d2d000a6208dced90cf4e6c575f216fdb4c3df510ffcb08c182c55"
 }
