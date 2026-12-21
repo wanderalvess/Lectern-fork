@@ -4,6 +4,10 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.4', 'Player mais limpo', [
+      'No celular, o título do vídeo aparece inteiro e os botões menos usados ficam no menu ⋯.',
+      'O botão de TV sempre aparece e explica o que falta quando nenhuma TV está ligada.',
+    ]],
     ['3.5.3', 'Ajuste do modo offline', [
       'A tela "Sem conexão" só lista o que ainda está no aparelho.',
     ]],
@@ -42,6 +46,10 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.4', 'Cleaner player', [
+      'On phones the video title shows in full and the less used buttons moved to the ⋯ menu.',
+      'The TV button is always visible and explains what is missing when no TV is on.',
+    ]],
     ['3.5.3', 'Offline mode tweak', [
       'The "No connection" screen only lists what is still on the device.',
     ]],
@@ -80,6 +88,10 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.4', 'Reproductor más limpio', [
+      'En el móvil el título del video se ve completo y los botones menos usados pasaron al menú ⋯.',
+      'El botón de TV siempre aparece y explica qué falta cuando no hay ninguna TV encendida.',
+    ]],
     ['3.5.3', 'Ajuste del modo sin conexión', [
       'La pantalla "Sin conexión" solo lista lo que sigue en el dispositivo.',
     ]],

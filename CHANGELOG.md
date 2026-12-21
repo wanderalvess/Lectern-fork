@@ -34,6 +34,10 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.4 — 2026-12-21
+- **Player no celular** mais limpo: o título aparece inteiro em linha própria e miniatura, girar, concluído e notas ficam no menu ⋯.
+- O botão de **Tocar na TV** agora sempre aparece; sem TV ligada, ele explica o que falta (Lectern aberto na TV, mesma conta).
+
 ### 3.5.3 — 2026-12-21
 - A tela "Sem conexão" só lista os vídeos e áudios que ainda estão no aparelho (some o que foi apagado por fora do app).
 

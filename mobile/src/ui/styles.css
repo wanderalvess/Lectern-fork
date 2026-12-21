@@ -1399,7 +1399,7 @@ body.au-on .tip { bottom: calc(64px + var(--safe-bottom) + 84px); }
 .p-diag:empty { display: none; }
 
 /* Celular como controle remoto da TV: botão "Tocar na TV", folha de controle e faixa "Na TV" */
-.m-icon-btn.rc-off { display: none; }
+.m-icon-btn.rc-off { opacity: .5; }
 .rc-cta { margin-top: 10px; }
 .rc { display: flex; flex-direction: column; gap: 16px; }
 .rc .ks-ic, .rc-tv .ks-ic { font-style: normal; }
@@ -1442,3 +1442,16 @@ body.tv .m-sheet:has(.ab-body) { max-width: 900px; }
 body.tv .ab-block h4 { font-size: 22px; }
 body.tv .ab-block p, body.tv .ab-block li { font-size: 19px; }
 body.tv .ab-ver { font-size: 17px; }
+
+/* Player: título em linha própria e botões menos usados no menu ⋯ em tela estreita; em tela larga ficam todos na barra. */
+.m-player-top { position: relative; flex-wrap: wrap; }
+.p-more { display: contents; }
+.p-more-tv { display: contents; }
+.p-morebtn { display: none !important; }
+@media (max-width: 640px) {
+  .m-player-top #p-back { margin-right: auto; }
+  .m-player-top .p-titlebox { order: 10; flex: 0 0 100% !important; }
+  .p-morebtn { display: grid !important; }
+  .p-more { display: none; position: absolute; right: 0; top: 52px; z-index: 8; gap: 8px; padding: 8px; border-radius: 26px; background: rgba(12, 14, 20, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(10px); }
+  .p-more.open { display: flex; }
+}

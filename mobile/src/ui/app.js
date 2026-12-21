@@ -2107,6 +2107,14 @@ function remoteBarSync() {
   const html = `<i>${icons.tv()}</i><span><small>${esc(t('m.rc.bar', { tv: tv.name }))} · ${t('m.rc.st.' + tv.state.st)}</small><b>${esc(tv.state.title)}</b></span>`;
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
 }
+// Botão de TV sem nenhuma TV ligada: explica o que falta, em vez de sumir.
+function remoteNoneSheet() {
+  const acc = !!(state.sync && state.sync.email);
+  openSheet(`<div class="m-sheet-head"><div><h3>${t('m.rc.play')}</h3></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
+    <p class="m-muted" style="margin:6px 0 4px"><b>${t('m.rc.none')}</b></p>
+    <p class="m-muted" style="margin:4px 0">${t('m.rc.rowHint')}</p>
+    ${acc ? '' : `<p class="m-muted" style="margin:4px 0">${t('m.rc.needAcc')}</p>`}`, () => {});
+}
 function remotePickTv(then) {
   const tvs = remoteClient ? remoteClient.tvs() : [];
   if (!tvs.length) return;
@@ -2243,17 +2251,20 @@ function renderPlayer() {
       <div class="m-player-ui" id="m-p-ui">
         <div class="m-player-top">
           <button class="m-icon-btn" id="p-back">${icons.back()}</button>
-          <div style="flex:1;min-width:0">
+          <div class="p-titlebox" style="flex:1;min-width:0">
             <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.title)}</div>
             <div class="m-muted p-sub">${esc(c.title)}</div>
           </div>
           <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-          ${!TV && remoteClient ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
-          ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
-          <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
-          ${TV ? `<button class="m-icon-btn" id="p-fav" aria-label="${t('m.fav.toggle')}">${FAV_ICON}</button>` : ''}
-          <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
-          <button class="m-icon-btn" id="p-notes">${icons.note()}</button>
+          ${!TV ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
+          ${TV ? '' : `<button class="m-icon-btn p-morebtn" id="p-morebtn" aria-label="${t('m.player.more')}" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`}
+          <div class="${TV ? 'p-more-tv' : 'p-more'}" id="p-more">
+            ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
+            <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
+            ${TV ? `<button class="m-icon-btn" id="p-fav" aria-label="${t('m.fav.toggle')}">${FAV_ICON}</button>` : ''}
+            <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
+            <button class="m-icon-btn" id="p-notes" aria-label="${t('m.notes.title') || ''}">${icons.note()}</button>
+          </div>
           <button class="m-chip" id="p-rate">1x</button>
         </div>
         <div class="m-player-center">
@@ -2388,8 +2399,12 @@ function renderPlayer() {
   seek.addEventListener('pointerup', () => { seeking = false; });
   // Controles somem sozinhos 3 s depois de começar (e ao tocar fora dos botões); tocar no vídeo os traz de volta.
   let hideT = null;
-  const showUi = () => { ui.classList.remove('hidden'); clearTimeout(hideT); if (!video.paused) hideT = setTimeout(() => ui.classList.add('hidden'), 3000); };
-  video.addEventListener('playing', () => { clearTimeout(hideT); hideT = setTimeout(() => ui.classList.add('hidden'), 3000); });
+  // Com o menu ⋯ aberto os controles ficam na tela; esconder (toque no vídeo) fecha o menu.
+  const moreOpen = () => !!document.getElementById('p-more')?.classList.contains('open');
+  const closeMore = () => { document.getElementById('p-more')?.classList.remove('open'); document.getElementById('p-morebtn')?.setAttribute('aria-expanded', 'false'); };
+  const autoHide = () => { if (!moreOpen()) ui.classList.add('hidden'); };
+  const showUi = () => { ui.classList.remove('hidden'); clearTimeout(hideT); if (!video.paused) hideT = setTimeout(autoHide, 3000); };
+  video.addEventListener('playing', () => { clearTimeout(hideT); hideT = setTimeout(autoHide, 3000); });
   video.addEventListener('pause', () => { clearTimeout(hideT); ui.classList.remove('hidden'); });
   // TV: depois de pausar, o navegador da LG (com Media Source) às vezes retoma sozinho ao reencher o buffer.
   // Pausa vale até alguém chamar play() de propósito; um "play" que não veio de nós é desfeito.
@@ -2485,7 +2500,7 @@ function renderPlayer() {
       return;
     }
     lastTap = now; lastSide = side;
-    if (ui.classList.contains('hidden')) showUi(); else ui.classList.add('hidden');
+    if (ui.classList.contains('hidden')) showUi(); else { closeMore(); ui.classList.add('hidden'); }
   };
   video.onclick = tapVideo;
 
@@ -2523,7 +2538,13 @@ function renderPlayer() {
   document.getElementById('p-notes').onclick = (e) => { e.stopPropagation(); openNotes(c, l, video); };
   { // continuar na TV de onde está: pausa aqui, fecha o player e abre o controle
     const b = document.getElementById('p-tv');
-    if (b) b.onclick = (e) => { e.stopPropagation(); remotePlayOn(c, l, video.currentTime || 0, () => { video.pause(); document.getElementById('p-back')?.click(); }); };
+    if (b) b.onclick = (e) => {
+      e.stopPropagation();
+      if (!remoteOn()) { remoteNoneSheet(); return; }
+      remotePlayOn(c, l, video.currentTime || 0, () => { video.pause(); document.getElementById('p-back')?.click(); });
+    };
+    const mb = document.getElementById('p-morebtn'), mp = document.getElementById('p-more');
+    if (mb && mp) mb.onclick = (e) => { e.stopPropagation(); const on = mp.classList.toggle('open'); mb.setAttribute('aria-expanded', on ? 'true' : 'false'); };
   }
 
   if (next) {
