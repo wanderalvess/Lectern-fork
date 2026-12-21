@@ -10,7 +10,7 @@ import { checkUpdate, currentVersion, canUpdateInApp, installUpdate, continueIns
 import { cacheSize, cacheClear, cacheByCourse, cacheClearCourse, fmtBytes } from './comic-cache.js';
 import { mcSize, mcCount, mcClear, mcLimitMb, mcSetLimitMb, LIMITS } from './media-cache.js';
 import { feedSavedSize, feedClearSaved } from './feed-store.js';
-import { dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
+import { dlLocal, dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
 import { getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { App as CapApp } from '@capacitor/app';
@@ -152,6 +152,67 @@ async function loadData() {
   remoteStart(); // controle remoto: a TV passa a atender; o celular passa a procurar TVs
 }
 
+// Modo offline: abre sem o Telegram, com os vídeos e áudios já baixados. Volta ao normal sozinho quando a conexão chega.
+async function offlineStart() {
+  state.offline = true;
+  const prog = await api.getProgress();
+  state.progress = prog.progress || {};
+  state.dismissed = prog.dismissed || {};
+  state.courses = state.courses || [];
+  state.lessons = state.lessons || [];
+  render();
+  const back = () => { if (state.offline && !state.offlineTrying) offlineRecover(true); };
+  window.addEventListener('online', back);
+}
+
+async function offlineRecover(manual) {
+  if (!state.offline || state.offlineTrying) return;
+  state.offlineTrying = true;
+  if (!state.playerLesson) renderOffline();
+  try {
+    const ok = manual ? await Promise.race([api.init(), new Promise((r) => setTimeout(() => r(false), 12000))]) : true; // sem internet o init nunca responde: solta o botão
+    if (!ok) return;
+    if (state.playerLesson && !manual) { state.offlineTrying = false; return; } // assistindo: não interrompe; "Tentar de novo" na volta
+    state.offline = false;
+    state.activeCourse = null; state.playerLesson = null;
+    await loadData();
+    render();
+  } catch {} finally { state.offlineTrying = false; if (state.offline && !state.playerLesson) renderOffline(); }
+}
+
+function renderOffline() {
+  const items = dlAll().filter((e) => e.st === 'done' && e.file);
+  const byCourse = new Map();
+  for (const e of items) { if (!byCourse.has(e.cid)) byCourse.set(e.cid, { title: e.course || '', list: [] }); byCourse.get(e.cid).list.push(e); }
+  const fmt = (n) => (!n ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
+  root.innerHTML = `
+    <div class="m-page" style="padding-top:calc(env(safe-area-inset-top,0px) + 56px)">
+      <h1 class="m-title">${t('m.off.title')}</h1>
+      <p class="m-muted">${t('m.off.hint')}</p>
+      <button class="m-btn" id="off-retry" ${state.offlineTrying ? 'disabled' : ''}>${state.offlineTrying ? t('m.off.connecting') : t('m.off.retry')}</button>
+      ${items.length ? '' : `<p class="m-muted" style="margin-top:20px">${t('m.off.empty')}</p>`}
+      ${[...byCourse.entries()].map(([cid, g]) => `<div class="m-dl-head" style="margin-top:22px">${esc(g.title)}</div>` + g.list.map((e) => `
+        <button class="m-card" data-off-play="${esc(cid)}:${e.id}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;margin-top:8px;border:1px solid var(--border,#2a2f3a);border-radius:14px;background:var(--surface,#14161c);color:inherit;font:inherit">
+          <span style="flex:1;min-width:0"><b>${esc(e.title)}</b><br><small class="m-muted">${fmt(e.size)}</small></span>
+          <span aria-hidden="true">▶</span>
+        </button>`).join('')).join('')}
+    </div>`;
+  const rb = document.getElementById('off-retry');
+  if (rb) rb.onclick = () => offlineRecover(true);
+  root.querySelectorAll('[data-off-play]').forEach((el) => {
+    el.onclick = () => {
+      const k = el.dataset.offPlay, cut = k.lastIndexOf(':'), cid = k.slice(0, cut), id = k.slice(cut + 1);
+      const e = items.find((x) => String(x.cid) === cid && String(x.id) === id);
+      if (!e) return;
+      const same = items.filter((x) => String(x.cid) === cid);
+      state.activeCourse = { id: e.cid, title: e.course || '', kind: 'video' };
+      state.lessons = same.map((x) => ({ id: x.id, title: x.title, duration: 0 }));
+      state.playerLesson = state.lessons.find((x) => String(x.id) === id);
+      render();
+    };
+  });
+}
+
 async function boot() {
   const st = await api.state();
   audioSetup({ base: st.base || SW_BASE, lang: (st.settings && st.settings.lang) || 'pt', t });
@@ -170,7 +231,15 @@ async function boot() {
     return;
   }
 
-  const ok = await api.init();
+  // Sem internet o Telegram nunca responde e a tela ficava em branco: espera pouco e abre o modo offline (só o que foi baixado).
+  const initP = api.init();
+  const first = await Promise.race([initP, new Promise((r) => setTimeout(() => r('slow'), navigator.onLine === false ? 1200 : 12000))]);
+  if (first === 'slow') {
+    await offlineStart();
+    initP.then((ok2) => { if (ok2 && state.offline) offlineRecover(); }).catch(() => {});
+    return;
+  }
+  const ok = first;
   if (ok) {
     await loadData();
     if (setupPending()) startSetup(false); // fechou o app no meio do primeiro acesso: retoma
@@ -2163,7 +2232,7 @@ function renderPlayer() {
 
   root.innerHTML = `
     <div class="m-player">
-      <video id="m-video" poster="${BLANK_POSTER}" playsinline autoplay></video>
+      <video id="m-video" poster="${BLANK_POSTER}" playsinline autoplay ${dlLocal(c.id, l.id) ? 'data-cellular-ack="1"' : ''}></video>
       <div class="m-player-loading first" id="p-loading" role="status" aria-live="polite">
         <div class="m-spinner" aria-hidden="true"></div>
         <div id="p-loading-text">${t('m.player.loading')}</div>
@@ -2654,6 +2723,7 @@ function refreshUpdateMsg() { const el = document.getElementById('upd-msg'); if 
 function render() {
   if (remoteHost) remoteHost.changed(); // TV: fechou ou abriu o player
   else if (remoteClient) Promise.resolve().then(remoteBarSync);
+  if (state.offline && !state.playerLesson) return renderOffline(); // sem internet: só os baixados
   if (state.setup) return renderSetup(); // primeiro acesso (ou "Refazer a apresentação") por cima do app
   if (state.playerLesson) { audioPause(); return renderPlayer(); }
   if (state.activeCourse) {
