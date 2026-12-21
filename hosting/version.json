@@ -1,13 +1,13 @@
 {
-    "versionCode": 19,
-    "versionName": "3.5.1",
+    "versionCode": 20,
+    "versionName": "3.5.2",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Corrige o download para assistir offline no Android: agora baixa o vídeo inteiro e toca do aparelho, sem internet.",
+    "notes": "Modo offline: sem internet o app abre com os vídeos baixados e toca do aparelho. Vídeo baixado não mostra mais o aviso de Só Wi-Fi.",
     "desktop": {
         "version": "1.4.0",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.4.0",
         "notes": "Favoritos, entrar com a conta Lectern, filmes e séries com TMDB e filtros, downloads offline e tela Sobre."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "167ef1f326d3a48444e46225476e8f23afcf9d7fee5f51dd96974266466c85ac"
+    "sha256": "3f43c1d04b65d867c97cd74f7bd3ada5336a90f903c4324ba82dc3310b44f385"
 }

@@ -34,6 +34,10 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.2 — 2026-12-21
+- **Modo offline**: sem internet o app não abre mais em branco. Mostra a tela "Sem conexão" com os vídeos baixados por canal, toca do aparelho e volta ao normal sozinho quando a internet retorna.
+- Vídeo já baixado não mostra mais o aviso de "Só Wi-Fi" ao tocar.
+
 ### 3.5.1 — 2026-12-21
 - **Correção**: o download para assistir offline no Android baixava o arquivo errado (parava em poucos KB) e o vídeo baixado não abria. Agora baixa inteiro e toca do próprio aparelho.
 
