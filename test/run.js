@@ -9,7 +9,8 @@ const { cleanTitle, sortLessons, messageToLesson, comicFormat, messageToComic, m
 const { Store } = require('../src/store');
 const { TelegramService, REQ } = require('../src/telegram');
 const { createMediaServer } = require('../src/server');
-const { DlnaCast, parseDevice, toClock, fromClock } = require('../src/cast');
+const { DlnaCast, parseDevice, parseSsdp, buildSearch, buildDidl, buildSoap, parseFault, toClock, fromClock } = require('../src/cast');
+const { startFakeTv, request } = require('./fake-tv');
 const { DriveService } = require('../src/drive');
 const { isIndexText, parseIndex, lessonTag } = require('../core/course-index');
 const { isMoviePost, parseMoviePost, matchPosts, parseEpisode, episodeTitle, episodeSection } = require('../core/movies');
@@ -277,6 +278,121 @@ function get(url, headers = {}) {
     assert.strictEqual(toClock(59), '0:00:59');
     assert.strictEqual(fromClock('NOT_IMPLEMENTED'), 0);
     tv.close(); tv.closeAllConnections();
+  });
+
+  await ok('transmitir: lê respostas SSDP e ignora o que não serve', () => {
+    const r = parseSsdp('HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation:   http://192.168.0.20:1754/desc.xml  \r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:abc::urn:schemas-upnp-org:device:MediaRenderer:1\r\nSERVER: WebOS/4.1 UPnP/1.0\r\n\r\n');
+    assert.deepStrictEqual(r, { location: 'http://192.168.0.20:1754/desc.xml', st: 'urn:schemas-upnp-org:device:MediaRenderer:1', usn: 'uuid:abc::urn:schemas-upnp-org:device:MediaRenderer:1', server: 'WebOS/4.1 UPnP/1.0' });
+    assert.strictEqual(parseSsdp('NOTIFY * HTTP/1.1\nNT: upnp:rootdevice\nNTS: ssdp:alive\nLOCATION: http://10.0.0.2/d.xml\n\n').st, 'upnp:rootdevice', 'anúncio com LF simples');
+    assert.strictEqual(parseSsdp('NOTIFY * HTTP/1.1\r\nNTS: ssdp:byebye\r\nLOCATION: http://10.0.0.2/d.xml\r\n\r\n'), null, 'aparelho saindo');
+    assert.strictEqual(parseSsdp('M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n'), null, 'pergunta de outro aparelho');
+    assert.strictEqual(parseSsdp('HTTP/1.1 200 OK\r\nST: x\r\n\r\n'), null, 'sem LOCATION');
+    assert.strictEqual(parseSsdp('HTTP/1.1 200 OK\r\nLOCATION: file:///etc/passwd\r\n\r\n'), null, 'só http(s)');
+    assert.strictEqual(parseSsdp('HTTP/1.1 404 Not Found\r\nLOCATION: http://x/d.xml\r\n\r\n'), null);
+    assert.strictEqual(parseSsdp(''), null);
+    const q = buildSearch();
+    assert.ok(q.startsWith('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n') && q.endsWith('\r\n\r\n'));
+    assert.ok(q.includes('MAN: "ssdp:discover"\r\n') && q.includes('ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n'));
+  });
+
+  await ok('transmitir: descritor da TV (nome, modelo, controles, URLBase)', () => {
+    const xml = `<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><URLBase>http://192.168.0.20:9197/base/</URLBase><device>
+      <friendlyName>[LG] webOS TV UK6520</friendlyName><manufacturer>LG Electronics</manufacturer><modelName>43UK6520PSA</modelName><UDN>uuid:lg-1</UDN>
+      <serviceList><service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><controlURL>/cm</controlURL></service>
+      <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/RenderingControl/ctl</controlURL></service>
+      <service><serviceType>urn:schemas-upnp-org:service:AVTransport:2</serviceType><controlURL>av/ctl</controlURL></service></serviceList></device></root>`;
+    const d = parseDevice(xml, 'http://192.168.0.20:1754/desc.xml');
+    assert.strictEqual(d.name, '[LG] webOS TV UK6520'); assert.strictEqual(d.model, '43UK6520PSA'); assert.strictEqual(d.manufacturer, 'LG Electronics'); assert.strictEqual(d.udn, 'uuid:lg-1');
+    assert.deepStrictEqual(d.av, { type: 'urn:schemas-upnp-org:service:AVTransport:2', url: 'http://192.168.0.20:9197/base/av/ctl' });
+    assert.strictEqual(d.rc.url, 'http://192.168.0.20:9197/RenderingControl/ctl');
+    assert.strictEqual(parseDevice('<root><device><friendlyName>Impressora</friendlyName><serviceList><service><serviceType>urn:x:service:Print:1</serviceType><controlURL>/p</controlURL></service></serviceList></device></root>', 'http://10.0.0.9/d.xml'), null, 'sem AVTransport não é TV');
+    const semNome = parseDevice('<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/av</controlURL></service></serviceList></device></root>', 'http://10.0.0.7:80/d.xml');
+    assert.strictEqual(semNome.name, '10.0.0.7'); assert.strictEqual(semNome.rc, null); assert.strictEqual(semNome.model, '');
+  });
+
+  await ok('transmitir: monta o SOAP e os metadados DIDL-Lite', () => {
+    const didl = buildDidl('http://192.168.0.5:1234/tok/v/c1/7/video.mp4?a=1&b=2', { title: 'Tom & Jerry <1>', mime: 'video/mp4' });
+    assert.ok(didl.startsWith('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"'));
+    assert.ok(didl.includes('<dc:title>Tom &amp; Jerry &lt;1&gt;</dc:title>'));
+    assert.ok(didl.includes('<upnp:class>object.item.videoItem</upnp:class>'));
+    assert.ok(didl.includes('<res protocolInfo="http-get:*:video/mp4:DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://192.168.0.5:1234/tok/v/c1/7/video.mp4?a=1&amp;b=2</res>'));
+    const av = 'urn:schemas-upnp-org:service:AVTransport:1';
+    const s = buildSoap(av, 'Seek', { Unit: 'REL_TIME', Target: '0:10:00' });
+    assert.strictEqual(s.headers.SOAPACTION, `"${av}#Seek"`);
+    assert.strictEqual(s.headers['Content-Type'], 'text/xml; charset="utf-8"');
+    assert.ok(s.body.includes(`<s:Body><u:Seek xmlns:u="${av}"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>0:10:00</Target></u:Seek></s:Body>`));
+    assert.ok(buildSoap(av, 'SetAVTransportURI', { CurrentURI: 'http://x/v', CurrentURIMetaData: didl }).body.includes('<CurrentURIMetaData>&lt;DIDL-Lite xmlns=&quot;urn:'), 'DIDL vai escapado dentro do SOAP');
+    assert.ok(buildSoap(av, 'Stop').body.includes('<u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID></u:Stop>'));
+    assert.deepStrictEqual(parseFault('<s:Fault><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>714</errorCode><errorDescription>Illegal MIME-type</errorDescription></UPnPError></detail></s:Fault>'), { code: 714, description: 'Illegal MIME-type' });
+    assert.deepStrictEqual(parseFault('<html>erro</html>'), { code: 0, description: '' });
+  });
+
+  await ok('transmitir: servidor da rede responde HEAD, recusa escrita e conta os pedidos da TV', async () => {
+    const lanBase = await srv.startLan('127.0.0.1');
+    assert.strictEqual(srv.lanHits(), 0);
+    const h = await request('HEAD', `${lanBase}/v/c1/7/video.mp4`);
+    assert.strictEqual(h.status, 200); assert.strictEqual(h.body.length, 0);
+    assert.strictEqual(h.headers['content-type'], 'video/mp4'); assert.strictEqual(h.headers['accept-ranges'], 'bytes');
+    assert.strictEqual(Number(h.headers['content-length']), DATA.length);
+    assert.strictEqual(h.headers['transfermode.dlna.org'], 'Streaming'); assert.ok(/DLNA\.ORG_OP=01/.test(h.headers['contentfeatures.dlna.org']));
+    const hr = await request('HEAD', `${lanBase}/v/c1/7/video.mp4`, { Range: 'bytes=10-19' });
+    assert.strictEqual(hr.status, 206); assert.strictEqual(hr.headers['content-range'], `bytes 10-19/${DATA.length}`); assert.strictEqual(hr.body.length, 0);
+    assert.strictEqual((await request('POST', `${lanBase}/v/c1/7/video.mp4`)).status, 405);
+    assert.strictEqual((await request('DELETE', `${lanBase}/v/c1/7/video.mp4`)).status, 405);
+    assert.strictEqual(srv.lanHits(), 2, 'só os pedidos válidos contam');
+    const origin = lanBase.slice(0, lanBase.lastIndexOf('/'));
+    assert.strictEqual((await request('HEAD', `${origin}/errado/v/c1/7/video.mp4`)).status, 404, 'sem token, nada');
+    assert.strictEqual((await request('GET', `${lanBase}/a/c1`)).status, 404, 'avatar não sai pela rede');
+    assert.strictEqual((await request('GET', `${lanBase}/v/c1/7/video.mp4`, { Host: 'evil.example:80' })).status, 403, 'Host estranho');
+    assert.strictEqual(srv.lanHits(), 2);
+    srv.stopLan();
+    assert.strictEqual(srv.lanHits(), 0);
+  });
+
+  await ok('transmitir: fluxo completo com a TV falsa (busca, tocar, Range, avançar, volume, parar)', async () => {
+    const tv = await startFakeTv({ name: 'TV Falsa & Cia', model: 'FK-55', duration: 600 });
+    const lanBase = await srv.startLan('127.0.0.1');
+    const cast = new DlnaCast();
+    const list = await cast.discover(400, { addresses: ['127.0.0.1'], target: { addr: '127.0.0.1', port: tv.ssdpPort } });
+    assert.deepStrictEqual(list, [{ id: 'uuid:lectern-fake-tv', name: 'TV Falsa & Cia', model: 'Lectern Test FK-55' }]);
+    assert.ok(tv.searches >= 1);
+    assert.strictEqual(cast.device(list[0].id).localIp, '127.0.0.1');
+    const url = `${lanBase}/v/c1/7/video.mp4`;
+    await cast.load(list[0].id, url, { title: 'Aula 1', mime: 'video/mp4', start: 300 });
+    assert.strictEqual(tv.uri, url); assert.strictEqual(tv.title, 'Aula 1'); assert.strictEqual(tv.mime, 'video/mp4');
+    // A TV buscou o arquivo no servidor da rede: HEAD, começo e fim, e depois o trecho do avanço.
+    for (let i = 0; i < 100 && !tv.actions.includes('Seek'); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 40 && tv.fetches.length < 4; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.strictEqual(tv.error, undefined);
+    assert.deepStrictEqual(tv.fetches.map((x) => [x.method, x.status]), [['HEAD', 200], ['GET', 206], ['GET', 206], ['GET', 206]]);
+    assert.ok(tv.fetches[1].body.equals(DATA.subarray(0, 65536)), 'começo do arquivo');
+    assert.ok(tv.fetches[2].body.equals(DATA.subarray(DATA.length - 4096)), 'fim do arquivo');
+    const mid = Math.floor(DATA.length / 2);
+    assert.strictEqual(tv.fetches[3].headers['content-range'], `bytes ${mid}-${DATA.length - 1}/${DATA.length}`);
+    assert.ok(tv.fetches[3].body.equals(DATA.subarray(mid)), 'trecho depois do avanço');
+    assert.ok(srv.lanHits() >= 4);
+    let st = await cast.status(list[0].id);
+    assert.strictEqual(st.state, 'playing'); assert.strictEqual(st.dur, 600); assert.ok(st.pos >= 300 && st.pos <= 303, 'posição ' + st.pos);
+    await cast.pause(list[0].id);
+    assert.strictEqual((await cast.status(list[0].id)).state, 'paused');
+    await cast.resume(list[0].id);
+    await cast.seek(list[0].id, 30);
+    st = await cast.status(list[0].id);
+    assert.strictEqual(st.state, 'playing'); assert.ok(st.pos >= 30 && st.pos <= 33);
+    assert.strictEqual(await cast.volume(list[0].id), 12);
+    assert.strictEqual(await cast.setVolume(list[0].id, 140), 100); assert.strictEqual(tv.volume, 100);
+    await cast.setVolume(list[0].id, 25);
+    assert.strictEqual(await cast.volume(list[0].id), 25);
+    await assert.rejects(cast.seek(list[0].id, 99999), (e) => e.upnp === 711 && /Illegal seek target/.test(e.message));
+    await cast.stop(list[0].id);
+    assert.strictEqual((await cast.status(list[0].id)).state, 'stopped');
+    // Formato que a TV não aceita: erro identificado, para o app avisar com clareza.
+    await assert.rejects(cast.load(list[0].id, url, { title: 'x', mime: 'video/x-matroska' }), (e) => e.upnp === 714 && e.kind === 'format');
+    // Aparelho sem controle de volume: null em vez de erro.
+    cast.devices.get(list[0].id).rc = null;
+    assert.strictEqual(await cast.volume(list[0].id), null);
+    tv.close(); srv.stopLan();
+    assert.deepStrictEqual(await cast.discover(300, { addresses: ['127.0.0.1'], target: { addr: '127.0.0.1', port: tv.ssdpPort } }), [], 'TV desligada: lista vazia');
   });
 
   await ok('stream: pedaços em cache não são baixados de novo', async () => {
@@ -721,6 +837,29 @@ ok('ocultar canal: vence o mais recente e sincroniza entre aparelhos', () => {
   assert.strictEqual(st.data.hidden.x.on, true);
 });
 
+ok('tipos de feed (notícias, promoções, receitas, vagas) são aceitos e ficam fora da biblioteca de vídeo', () => {
+  const st = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'feedkind-')));
+  const svc = new TelegramService({ store: st, dataDir: tmp });
+  for (const k of ['news', 'deals', 'recipes', 'jobs', 'photos', 'audio']) {
+    svc.setKind('9', k);
+    assert.strictEqual(svc._isLibrary('9'), false, k);
+    assert.strictEqual(st.data.kinds['9'].kind, k);
+  }
+});
+
+ok('foto em cache: lê do cache de arquivos (sem get) e do cache em memória (com get)', async () => {
+  const st = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'phcache-')));
+  const svc = new TelegramService({ store: st, dataDir: tmp });
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const file = path.join(os.tmpdir(), 'ph-' + Date.now() + '.jpg');
+  fs.writeFileSync(file, bytes);
+  svc.thumbCache = { has: () => file, set() {} }; // forma do desktop: has devolve o caminho
+  assert.deepStrictEqual(await svc.getPhotoBytes('1', 5), bytes);
+  svc.thumbCache = { has: () => true, get: () => bytes, set() {} }; // forma do celular: Map com get
+  assert.deepStrictEqual(await svc.getPhotoBytes('1', 5), bytes);
+  fs.unlinkSync(file);
+});
+
 ok('tipos: escolha explícita define biblioteca, e sincroniza pelo mais recente', () => {
   const { mergeState } = require('../core/sync');
   const st = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'kind-')));
@@ -790,6 +929,379 @@ ok('quadrinhos: agrupa edições pela série a partir do nome do arquivo', async
   ]);
   assert.deepStrictEqual(g.map((x) => x.items.length), [3, 1]);
   assert.deepStrictEqual(g[0].items.map((x) => x.num), [1, 2, 10]);
+});
+
+ok('primeiro acesso: sugere o tipo do canal e resume por grupo', async () => {
+  const { suggestKind, summarize } = await import('../mobile/src/ui/suggest-kind.js');
+  const s = (title, extra = {}, cur) => suggestKind({ title, ...extra }, cur);
+  assert.strictEqual(s('Qualquer nome', {}, 'movie'), 'movie'); // o que a pessoa já escolheu vale mais
+  assert.strictEqual(s('Formação Engenheiro de IA', { hasIndex: true }), 'course');
+  assert.strictEqual(s('Formação Engenheiro de IA'), 'video'); // sem índice não é curso
+  assert.strictEqual(s('Animes AniCat'), 'anime');
+  assert.strictEqual(s('Quadrinhos Marvel PT'), 'comic');
+  assert.strictEqual(s('Livros e eBooks grátis'), 'book');
+  assert.strictEqual(s('Filmes HD Dublados'), 'movie');
+  assert.strictEqual(s('Séries HD Dubladas'), 'series');
+  assert.strictEqual(s('TrailersBR | Filmes e Séries'), 'video');
+  assert.strictEqual(s('Promos Tech - Cupons e ofertas'), 'deals');
+  assert.strictEqual(s('g1 Notícias'), 'news');
+  assert.strictEqual(s('Receitas da Vó'), 'recipes');
+  assert.strictEqual(s('Vagas de TI Remoto'), 'jobs');
+  assert.strictEqual(s('Telegram Brasil'), 'none');
+  assert.strictEqual(s('Filmes HD', { hidden: true }), 'none');
+  assert.deepStrictEqual(summarize({ a: 'movie', b: 'course', c: 'book', d: 'news', e: 'none', f: 'none' }), { video: 2, reading: 1, explore: 1, none: 2 });
+});
+
+// ---- Modo TV: foco espacial, QR de login e pareamento ----
+ok('tv: foco espacial escolhe o vizinho certo em cada direção', async () => {
+  const { pickNext, keyAction, seekStep, decideTv, isTvUserAgent } = await import('../mobile/src/ui/tv-focus.js');
+  const box = (x, y, w = 100, h = 150) => ({ left: x, top: y, right: x + w, bottom: y + h });
+  // destaque (botão) em cima, duas prateleiras de 4 cartões embaixo, a segunda mais longa (rola para o lado)
+  const hero = { left: 40, top: 300, right: 240, bottom: 360 };
+  const row1 = [0, 1, 2, 3].map((i) => box(40 + i * 120, 420));
+  const row2 = [0, 1, 2, 3, 4, 5].map((i) => box(40 + i * 120, 640));
+  const all = [hero, ...row1, ...row2];
+  const go = (from, dir) => all[pickNext(from, all, dir)];
+  assert.strictEqual(go(hero, 'down'), row1[0]);
+  assert.strictEqual(go(row1[0], 'up'), hero);
+  assert.strictEqual(go(row1[1], 'right'), row1[2]);
+  assert.strictEqual(go(row1[2], 'left'), row1[1]);
+  assert.strictEqual(go(row1[2], 'down'), row2[2], 'desce para o cartão alinhado, não para o primeiro');
+  assert.strictEqual(go(row2[5], 'up'), row1[3], 'sem nada alinhado acima, vai ao mais próximo');
+  assert.strictEqual(pickNext(row1[3], all, 'right'), -1, 'fim da prateleira: a seta para o lado não pula de fileira');
+  assert.strictEqual(pickNext(hero, all, 'up'), -1);
+  assert.strictEqual(pickNext(row2[0], all, 'down'), -1);
+  assert.strictEqual(pickNext(row1[0], all, 'left'), -1, 'borda esquerda: quem decide é o menu lateral');
+  // lista de ajustes: do botão à esquerda desce para o controle da linha seguinte (à direita), sem pular linhas
+  const rows = [{ left: 40, top: 0, right: 240, bottom: 50 }, { left: 700, top: 90, right: 800, bottom: 140 }, { left: 700, top: 180, right: 800, bottom: 230 }, { left: 40, top: 270, right: 240, bottom: 320 }];
+  assert.deepStrictEqual([0, 1, 2].map((i) => pickNext(rows[i], rows, 'down')), [1, 2, 3]);
+  assert.deepStrictEqual([3, 2, 1].map((i) => pickNext(rows[i], rows, 'up')), [2, 1, 0]);
+  // vizinhos encostados (teclas do teclado na tela) e itens de larguras diferentes
+  const keys = [0, 1, 2].map((i) => box(i * 60, 0, 60, 56)).concat([{ left: 0, top: 56, right: 180, bottom: 112 }]);
+  assert.strictEqual(pickNext(keys[0], keys, 'right'), 1);
+  assert.strictEqual(pickNext(keys[2], keys, 'down'), 3);
+  assert.strictEqual(pickNext(keys[3], keys, 'up'), 1, 'da tecla larga sobe para a que está no meio dela');
+  // teclas do controle
+  assert.strictEqual(keyAction({ keyCode: 461 }), 'back'); // voltar do webOS
+  assert.strictEqual(keyAction({ keyCode: 10009 }), 'back'); // Tizen
+  assert.strictEqual(keyAction({ key: 'Escape', keyCode: 27 }), 'back');
+  assert.strictEqual(keyAction({ key: 'Backspace', keyCode: 8 }), 'backspace');
+  assert.strictEqual(keyAction({ key: 'Enter', keyCode: 13 }), 'ok');
+  assert.strictEqual(keyAction({ keyCode: 39 }), 'right');
+  assert.strictEqual(keyAction({ keyCode: 415 }), 'play');
+  assert.strictEqual(keyAction({ key: 'a', keyCode: 65 }), '');
+  assert.ok(seekStep(0) === 10 && seekStep(8) > seekStep(0) && seekStep(40) > seekStep(8), 'segurar acelera o avanço');
+  // detecção
+  assert.ok(isTvUserAgent('Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/87.0.4280.88 Safari/537.36 WebAppManager'));
+  assert.ok(isTvUserAgent('Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36'));
+  assert.ok(!isTvUserAgent('Mozilla/5.0 (Linux; Android 14; SM-X200) AppleWebKit/537.36 Chrome/126 Safari/537.36'), 'tablet não é TV');
+  assert.ok(!isTvUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'));
+  assert.deepStrictEqual(decideTv('?tv=1', null, 'iPhone'), { tv: true, save: '1' });
+  assert.deepStrictEqual(decideTv('?x=1&tv=0', '1', 'Web0S'), { tv: false, save: '0' });
+  assert.deepStrictEqual(decideTv('', '1', 'iPhone'), { tv: true }, 'a escolha fica guardada');
+  assert.deepStrictEqual(decideTv('', '0', 'Web0S'), { tv: false });
+  assert.deepStrictEqual(decideTv('', null, 'Web0S'), { tv: true });
+  assert.deepStrictEqual(decideTv('?login', null, 'Android 14'), { tv: false });
+});
+
+ok('tv: QR de login — montagem do link, matriz do QR e leitura no celular', async () => {
+  const { qrEncode, qrSvg } = await import('../mobile/src/ui/qr.js');
+  const { buildLoginUrl, parseLoginUrl, bytesToB64url, b64urlToBytes, readPairToken, readPairCode, newPairCode } = await import('../mobile/src/ui/tv-pair.js');
+  const token = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  const url = buildLoginUrl(token);
+  assert.strictEqual(url, 'tg://login?token=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA');
+  assert.strictEqual(buildLoginUrl(bytesToB64url(token)), url, 'aceita o token já em base64url');
+  assert.deepStrictEqual([...parseLoginUrl(url)], [...token]);
+  assert.deepStrictEqual([...parseLoginUrl('  ' + url + '\n')], [...token]);
+  assert.deepStrictEqual([...parseLoginUrl(url + '%3D')], [...token], 'com enchimento codificado');
+  const odd = Uint8Array.from([251, 255, 254, 250, 3, 9, 200, 201, 77, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.ok(/[-_]/.test(bytesToB64url(odd)) && !/[+/=]/.test(bytesToB64url(odd)), 'base64 seguro para URL');
+  assert.deepStrictEqual([...parseLoginUrl(buildLoginUrl(odd))], [...odd]);
+  assert.deepStrictEqual([...readPairToken(bytesToB64url(odd))], [...odd], 'o token colado sem o link também vale');
+  for (const bad of ['', 'https://t.me/login?token=AAAA', 'tg://login?code=1', 'tg://login?token=', 'tg://login?token=AAAA', 'tg://resolve?domain=x', '1234']) assert.strictEqual(parseLoginUrl(bad), null, bad);
+  assert.strictEqual(readPairToken('1234'), null);
+  assert.strictEqual(b64urlToBytes('a b'), null);
+  assert.strictEqual(readPairCode(' 48 21 '), '4821');
+  assert.strictEqual(readPairCode('482'), '');
+  assert.strictEqual(readPairCode(url), '');
+  assert.ok(/^\d{4}$/.test(newPairCode()) && newPairCode(() => 0.00071) === '0007');
+  // a matriz confere com a de um gerador de referência (mesmo texto, correção M, máscara 4) e foi lida por um decodificador
+  const q = qrEncode(url);
+  assert.strictEqual(q.version, 4);
+  assert.strictEqual(q.size, 33);
+  assert.strictEqual(q.mask, 4);
+  const flat = q.modules.map((r) => r.map((c) => (c ? 1 : 0)).join('')).join('\n');
+  assert.strictEqual(crypto.createHash('sha256').update(flat).digest('hex'), 'e5fbb945f8a0a7f900397646b23be05260f63c2ef9a7af37febbdaa4df37aca9');
+  // os três cantos de localização e a linha de sincronismo
+  const finder = (x0, y0) => { for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) { const edge = x === 0 || y === 0 || x === 6 || y === 6, core = x >= 2 && x <= 4 && y >= 2 && y <= 4; assert.strictEqual(q.modules[y0 + y][x0 + x], edge || core); } };
+  finder(0, 0); finder(26, 0); finder(0, 26);
+  for (let i = 8; i < 25; i++) assert.strictEqual(q.modules[6][i], i % 2 === 0);
+  // tamanhos: de um token curto até o limite; acima disso, erro claro em vez de QR errado
+  assert.strictEqual(qrEncode('a').version, 1);
+  assert.strictEqual(qrEncode('x'.repeat(213)).version, 10);
+  assert.throws(() => qrEncode('x'.repeat(300)), /longo/);
+  const svg = qrSvg(url);
+  assert.ok(svg.startsWith('<svg') && svg.includes('viewBox="0 0 41 41"'), 'margem de 4 módulos em volta');
+});
+
+ok('tv: login por QR troca de data center, pede a senha de duas etapas e o celular aprova', async () => {
+  const { Api } = require('telegram');
+  const mkStore = () => { const sec = { apiId: 12345, apiHash: 'a'.repeat(32) }; return { data: { settings: { lang: 'pt' }, kinds: {}, library: {}, hidden: {} }, getSecret: (k) => sec[k] || null, setSecret: (k, v) => { sec[k] = v; }, delSecret: (k) => { delete sec[k]; }, save() {} }; };
+  const mkClient = (answers) => {
+    const c = { calls: [], connected: true, handlers: [], session: { save: () => 'SESSAO' }, switched: 0 };
+    c.addEventHandler = (fn) => c.handlers.push(fn);
+    c.removeEventHandler = (fn) => { c.handlers = c.handlers.filter((x) => x !== fn); };
+    c._switchDC = async (dc) => { c.switched = dc; };
+    c.invoke = async (req) => { c.calls.push(req.className); const a = answers.shift(); if (a instanceof Error) throw a; return typeof a === 'function' ? a(req) : a; };
+    return c;
+  };
+  const token = Buffer.from([251, 255, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+  const success = new Api.auth.LoginTokenSuccess({ authorization: {} });
+
+  // 1) token na tela → o celular aprova → a conta mora em outro DC → importa lá → entrou
+  {
+    const tg = new TelegramService({ store: mkStore(), dataDir: os.tmpdir() });
+    const client = mkClient([
+      new Api.auth.LoginToken({ expires: Math.floor(Date.now() / 1000) + 30, token }),
+      new Api.auth.LoginTokenMigrateTo({ dcId: 4, token: Buffer.from('migra') }),
+      (req) => { assert.strictEqual(Buffer.from(req.token).toString(), 'migra'); return success; },
+    ]);
+    tg.client = client;
+    const evs = [];
+    tg.on('event', (e) => { evs.push(e); if (e.type === 'login-qr') setTimeout(() => client.handlers.forEach((fn) => fn(new Api.UpdateLoginToken())), 5); });
+    assert.strictEqual(await tg.qrLogin(), true);
+    assert.deepStrictEqual(client.calls, ['auth.ExportLoginToken', 'auth.ExportLoginToken', 'auth.ImportLoginToken']);
+    assert.strictEqual(client.switched, 4);
+    assert.deepStrictEqual(evs.map((e) => e.type), ['login-qr', 'login-done']);
+    assert.strictEqual(evs[0].token, token.toString('base64url'), 'o token vai para a tela em base64url');
+    assert.ok(evs[0].ttl >= 5000 && evs[0].ttl <= 30000);
+    assert.strictEqual(tg.store.getSecret('session'), 'SESSAO');
+    assert.strictEqual(tg.loggedIn, true);
+    assert.strictEqual(client.handlers.length, 0, 'para de ouvir as atualizações');
+  }
+  // 2) conta com senha de duas etapas: pede a senha pelo mesmo caminho do login por número
+  {
+    const tg = new TelegramService({ store: mkStore(), dataDir: os.tmpdir() });
+    const err = new Error('SESSION_PASSWORD_NEEDED'); err.errorMessage = 'SESSION_PASSWORD_NEEDED';
+    const client = mkClient([new Api.auth.LoginToken({ expires: Math.floor(Date.now() / 1000) + 30, token }), err]);
+    let asked = '';
+    client.signInWithPassword = async (creds, p) => { assert.strictEqual(creds.apiId, 12345); asked = await p.password('dica'); return {}; };
+    tg.client = client;
+    const evs = [];
+    tg.on('event', (e) => {
+      evs.push(e);
+      if (e.type === 'login-qr') setTimeout(() => client.handlers.forEach((fn) => fn(new Api.UpdateLoginToken())), 5);
+      if (e.type === 'login-ask') setTimeout(() => tg.submit('password', 'minha-senha'), 5);
+    });
+    assert.strictEqual(await tg.qrLogin(), true);
+    assert.strictEqual(asked, 'minha-senha');
+    assert.deepStrictEqual(evs.map((e) => e.type), ['login-qr', 'login-ask', 'login-done']);
+    assert.strictEqual(evs[1].kind, 'password');
+    assert.strictEqual(evs[1].hint, 'dica');
+  }
+  // 3) desistir (entrar com o número) para de renovar o QR sem marcar login; erro de rede vira aviso na tela
+  {
+    const tg = new TelegramService({ store: mkStore(), dataDir: os.tmpdir() });
+    tg.client = mkClient([new Api.auth.LoginToken({ expires: Math.floor(Date.now() / 1000) + 30, token })]);
+    tg.on('event', (e) => { if (e.type === 'login-qr') setTimeout(() => tg.qrLoginStop(), 5); });
+    assert.strictEqual(await tg.qrLogin(), false);
+    assert.strictEqual(tg.loggedIn, false);
+    assert.strictEqual(tg.store.getSecret('session'), null);
+    const tg2 = new TelegramService({ store: mkStore(), dataDir: os.tmpdir() });
+    tg2.client = mkClient([new Error('API_ID_INVALID')]);
+    const evs = []; tg2.on('event', (e) => evs.push(e));
+    assert.strictEqual(await tg2.qrLogin(), false);
+    assert.deepStrictEqual(evs, [{ type: 'login-qr-error', message: 'API_ID_INVALID' }]);
+  }
+  // 4) o celular: aprova o token lido do QR e lista/encerra a sessão da TV
+  {
+    const tg = new TelegramService({ store: mkStore(), dataDir: os.tmpdir() });
+    const auth = { hash: 987654321012345678n, deviceModel: 'Lectern TV', platform: 'Web', appName: 'Lectern', country: 'Brasil', region: 'SP', dateActive: 5 };
+    const client = mkClient([
+      (req) => { assert.ok(Buffer.from(req.token).equals(token), 'o token chega inteiro, vindo de base64url'); return auth; },
+      { authorizations: [{ ...auth, current: false }, { hash: 0n, deviceModel: 'Celular', current: true }] },
+      (req) => { assert.strictEqual(String(req.hash), '987654321012345678'); return true; },
+    ]);
+    tg.client = client;
+    const s = await tg.acceptLoginToken(token.toString('base64url'));
+    assert.deepStrictEqual(s, { hash: '987654321012345678', device: 'Lectern TV', platform: 'Web', app: 'Lectern', current: false, active: 5, where: 'Brasil, SP' });
+    assert.deepStrictEqual((await tg.listSessions()).map((x) => x.device), ['Lectern TV', 'Celular']);
+    assert.strictEqual(await tg.endSession(s.hash), true);
+    assert.deepStrictEqual(client.calls, ['auth.AcceptLoginToken', 'account.GetAuthorizations', 'account.ResetAuthorization']);
+  }
+});
+
+ok('tv: código de 4 números — a TV publica o token na conta Lectern e o celular busca', async () => {
+  const { SyncService } = require('../core/sync');
+  let doc = null; const urls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, o = {}) => {
+    urls.push((o.method || 'GET') + ' ' + url);
+    if (o.method === 'PATCH') { doc = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({}) }; }
+    if (o.method === 'DELETE') { doc = null; return { ok: true, status: 200, json: async () => ({}) }; }
+    return doc ? { ok: true, status: 200, json: async () => doc } : { ok: false, status: 404, json: async () => ({}) };
+  };
+  const mk = (uid) => {
+    const secrets = uid ? { syncRefresh: 'r', syncUid: uid } : {};
+    const s = new SyncService({ data: { sync: {} }, getSecret: (k) => secrets[k] || null, setSecret() {}, delSecret() {}, save() {} });
+    s._idToken = 't'; s._expires = Date.now() + 1e6;
+    return s;
+  };
+  try {
+    const tv = mk('u1'), phone = mk('u1');
+    assert.strictEqual(await phone.pairFetch('4821'), null, 'nenhuma TV esperando');
+    assert.strictEqual(await tv.pairPublish('TOKEN-1', '4821'), true);
+    assert.ok(urls[urls.length - 1].endsWith('/documents/users/u1/tv/pair'), 'fica dentro da própria conta (regras atuais já permitem)');
+    assert.strictEqual(await phone.pairFetch('4821'), 'TOKEN-1');
+    assert.strictEqual(await phone.pairFetch('48 21'), 'TOKEN-1');
+    assert.strictEqual(await phone.pairFetch('0000'), null, 'código errado');
+    assert.strictEqual(await phone.pairFetch(''), null);
+    assert.strictEqual(await phone.pairFetch('4821', Date.now() + 5 * 60 * 1000), null, 'token velho não serve');
+    await tv.pairPublish('TOKEN-2', '4821');
+    assert.strictEqual(await phone.pairFetch('4821'), 'TOKEN-2', 'o token renovado substitui o anterior');
+    await tv.pairClear();
+    assert.strictEqual(await phone.pairFetch('4821'), null, 'apagado depois que a TV entra');
+    assert.strictEqual(await mk(null).pairPublish('X', '1'), false, 'sem conta Lectern não publica nada');
+    await assert.rejects(() => mk(null).pairFetch('4821'), /NOT_SIGNED_IN/);
+  } finally { global.fetch = realFetch; }
+});
+
+ok('tv: MP4 vira fMP4 para o Media Source — caixas, pedaços, bytes a buscar e política de buffer', async () => {
+  const R = await import('../mobile/src/ui/mp4-remux.js');
+  const { box, u32s } = R;
+  const bytes = (...n) => Uint8Array.from(n);
+  const pad = (n) => new Uint8Array(n);
+  const txt = (t) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+  // Um MP4 de mentira, mas com as tabelas de verdade: 10 quadros de vídeo de 0,5 s (quadro-chave a cada 4, com
+  // reordenação) e 20 de áudio de 0,25 s. `layout` diz onde cada quadro fica no arquivo.
+  const mkTrak = ({ id, handler, entry, n, delta, sizes, offsets, sync, ctts, elst }) => box('trak',
+    box('tkhd', u32s(0, 0, 0, id, 0, n * delta), pad(60)),
+    ...(elst != null ? [box('edts', box('elst', u32s(0, 1, n * delta, elst, 0x10000)))] : []),
+    box('mdia',
+      box('mdhd', u32s(0, 0, 0, 1000, n * delta, 0)),
+      box('hdlr', u32s(0, 0), txt(handler), pad(13)),
+      box('minf', box(handler === 'vide' ? 'vmhd' : 'smhd', pad(handler === 'vide' ? 12 : 8)), box('dinf', pad(4)),
+        box('stbl',
+          box('stsd', u32s(0, 1), entry),
+          box('stts', u32s(0, 1, n, delta)),
+          ...(ctts ? [box('ctts', u32s(0, ctts.length, ...ctts.flatMap((c) => [1, c])))] : []),
+          box('stsc', u32s(0, 1, 1, 1, 1)),
+          box('stsz', u32s(0, 0, n, ...sizes)),
+          box('stco', u32s(0, n, ...offsets)),
+          ...(sync ? [box('stss', u32s(0, sync.length, ...sync.map((i) => i + 1)))] : [])))));
+  const avc1 = box('avc1', pad(78), box('avcC', bytes(1, 0x64, 0x00, 0x1f, 0xff, 0xe0, 0)));
+  const mp4a = box('mp4a', pad(28), box('esds', bytes(0, 0, 0, 0, 0x03, 0x19, 0, 1, 0, 0x04, 0x11, 0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05, 0x02, 0x12, 0x10)));
+  const mkFile = (interleaved) => {
+    const vSizes = Array.from({ length: 10 }, (_, i) => 100 + i), aSizes = Array.from({ length: 20 }, () => 10);
+    const file = new Uint8Array(4000);
+    const vOff = [], aOff = [];
+    let o = 64;
+    const putV = (i) => { vOff[i] = o; file.fill(i + 1, o, o + vSizes[i]); o += vSizes[i]; };
+    const putA = (j) => { aOff[j] = o; file.fill(100 + j, o, o + 10); o += 10; };
+    if (interleaved) for (let i = 0; i < 10; i++) { putV(i); putA(i * 2); putA(i * 2 + 1); }
+    else { for (let i = 0; i < 10; i++) putV(i); o = 3000; for (let j = 0; j < 20; j++) putA(j); }
+    const moov = box('moov', box('mvhd', u32s(0, 0, 0, 1000, 5000), pad(80)),
+      mkTrak({ id: 1, handler: 'vide', entry: avc1, n: 10, delta: 500, sizes: vSizes, offsets: vOff, sync: [0, 4, 8], ctts: [1000, 1500, 500, 500, 1000, 1500, 500, 500, 1000, 1000] }),
+      mkTrak({ id: 2, handler: 'soun', entry: mp4a, n: 20, delta: 250, sizes: aSizes, offsets: aOff, elst: 0 }),
+      mkTrak({ id: 3, handler: 'text', entry: box('tx3g', pad(8)), n: 1, delta: 5000, sizes: [4], offsets: [0] }));
+    return { file, moov, vOff, aOff };
+  };
+  const { file, moov, vOff, aOff } = mkFile(true);
+
+  // cabeçalhos de caixa (inclusive tamanho de 64 bits) e reconhecimento do contêiner
+  assert.deepStrictEqual(R.readBoxHeader(moov), { type: 'moov', size: moov.length, head: 8 });
+  assert.deepStrictEqual(R.readBoxHeader(bytes(0, 0, 0, 1, 0x6d, 0x64, 0x61, 0x74, 0, 0, 0, 2, 0, 0, 0, 16)), { type: 'mdat', size: 2 * 4294967296 + 16, head: 16 });
+  assert.strictEqual(R.readBoxHeader(bytes(0, 0, 0, 8)), null);
+  assert.strictEqual(R.sniffContainer(bytes(0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4)), 'mkv');
+  assert.strictEqual(R.sniffContainer(box('ftyp', txt('isom'))), 'mp4');
+  assert.strictEqual(R.sniffContainer(txt('RIFF....AVI ')), 'avi');
+  assert.throws(() => R.parseMoov(box('free', pad(8))), (e) => e.kind === 'container');
+
+  // moov → faixas
+  const info = R.parseMoov(moov);
+  assert.strictEqual(info.duration, 5);
+  assert.strictEqual(info.video.id, 1);
+  assert.strictEqual(info.audio.id, 2, 'faixa de texto fica de fora');
+  assert.strictEqual(R.mimeOf(info), 'video/mp4; codecs="avc1.64001f, mp4a.40.2"');
+  assert.strictEqual(info.video.count, 10);
+  assert.deepStrictEqual([...info.video.offset], vOff);
+  assert.deepStrictEqual([...info.audio.offset], aOff);
+  assert.deepStrictEqual([...info.video.dts].slice(0, 3), [0, 500, 1000]);
+  assert.deepStrictEqual([...info.video.sync], [1, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  assert.strictEqual(info.video.shift, 1000, 'sem lista de edição, o 1º quadro mostrado vira o tempo zero');
+  assert.strictEqual(info.audio.shift, 0);
+  assert.strictEqual(info.audio.sync, null, 'áudio: todo quadro é ponto de entrada');
+
+  // pedaços: começam em quadro-chave, com o áudio do mesmo trecho
+  const frags = R.planFragments(info, 1.5);
+  assert.deepStrictEqual(frags.map((f) => f.main), [[0, 4], [4, 8], [8, 10]]);
+  assert.deepStrictEqual(frags.map((f) => f.other), [[0, 8], [8, 16], [16, 20]]);
+  assert.deepStrictEqual(frags.map((f) => f.start), [0, 2, 4]);
+  assert.deepStrictEqual(frags.map((f) => f.end), [2, 4, 5]);
+  assert.deepStrictEqual(frags[0].spans, [[vOff[0], aOff[7] + 10]], 'intercalado: um pedido só');
+  assert.strictEqual(frags[0].bytes, 100 + 101 + 102 + 103 + 80);
+  assert.strictEqual(R.planFragments(info, 0.1).length, 3, 'nunca corta fora de um quadro-chave');
+  assert.deepStrictEqual([0, 1.9, 2, 3.5, 4.2, 99].map((t) => R.fragmentAt(frags, t)), [0, 0, 1, 1, 2, 2]);
+
+  // segmento inicial
+  const init = R.buildInit(info);
+  const top = R.listBoxes(init);
+  assert.deepStrictEqual(top.map((b) => b.type), ['ftyp', 'moov']);
+  const mk = R.listBoxes(init, top[1].data, top[1].end);
+  assert.deepStrictEqual(mk.map((b) => b.type), ['mvhd', 'trak', 'trak', 'mvex']);
+  assert.deepStrictEqual(R.listBoxes(init, mk[3].data, mk[3].end).map((b) => b.type), ['trex', 'trex']);
+  assert.ok(!Buffer.from(init).includes('edts') && !Buffer.from(init).includes('stss') && Buffer.from(init).includes('avcC'), 'leva o codec, não as tabelas');
+
+  // um pedaço: moof + mdat, com os bytes de cada quadro no lugar que o `trun` aponta
+  const f1 = frags[1];
+  const seg = R.buildFragment(info, f1, 7, f1.spans.map(([a, b]) => ({ start: a, data: file.subarray(a, b) })));
+  const [moof, mdat] = R.listBoxes(seg);
+  assert.deepStrictEqual([moof.type, mdat.type, mdat.end], ['moof', 'mdat', seg.length]);
+  const dvw = new DataView(seg.buffer);
+  const mf = R.listBoxes(seg, moof.data, moof.end);
+  assert.deepStrictEqual(mf.map((b) => b.type), ['mfhd', 'traf', 'traf']);
+  assert.strictEqual(dvw.getUint32(mf[0].data + 4), 7);
+  const readTraf = (tr) => {
+    const [tfhd, tfdt, trun] = R.listBoxes(seg, tr.data, tr.end);
+    const flags = dvw.getUint32(trun.data) & 0xffffff, n = dvw.getUint32(trun.data + 4), per = flags & 0x800 ? 16 : 12;
+    let at = dvw.getInt32(trun.data + 8); // contado do início do moof
+    const samples = [];
+    for (let i = 0; i < n; i++) {
+      const p = trun.data + 12 + i * per, size = dvw.getUint32(p + 4);
+      samples.push({ dur: dvw.getUint32(p), size, key: dvw.getUint32(p + 8) === 0x02000000, cts: per === 16 ? dvw.getInt32(p + 12) : 0, first: seg[at], last: seg[at + size - 1] });
+      at += size;
+    }
+    return { id: dvw.getUint32(tfhd.data + 4), baseIsMoof: (dvw.getUint32(tfhd.data) & 0x020000) !== 0, base: dvw.getUint32(tfdt.data + 4) * 4294967296 + dvw.getUint32(tfdt.data + 8), samples };
+  };
+  const tv = readTraf(mf[1]), ta = readTraf(mf[2]);
+  assert.deepStrictEqual([tv.id, tv.baseIsMoof, tv.base, tv.samples.length], [1, true, 2000, 4]);
+  assert.deepStrictEqual(tv.samples.map((x) => x.key), [true, false, false, false]);
+  assert.deepStrictEqual(tv.samples.map((x) => [x.first, x.last, x.size]), [[5, 5, 104], [6, 6, 105], [7, 7, 106], [8, 8, 107]], 'bytes dos quadros 5 a 8');
+  assert.deepStrictEqual(tv.samples.map((x) => x.cts), [0, 500, -500, -500], 'tempo de exibição já descontado do ajuste');
+  assert.deepStrictEqual(tv.samples.map((x) => x.dur), [500, 500, 500, 500]);
+  assert.deepStrictEqual([ta.id, ta.base, ta.samples.length], [2, 2000, 8]);
+  assert.deepStrictEqual(ta.samples.map((x) => x.first), [108, 109, 110, 111, 112, 113, 114, 115]);
+  assert.throws(() => R.buildFragment(info, f1, 1, [{ start: f1.spans[0][0], data: file.subarray(f1.spans[0][0], f1.spans[0][0] + 50) }]), /faltam bytes/);
+
+  // arquivo mal intercalado (áudio longe do vídeo): dois pedidos pequenos em vez de um enorme
+  const far = mkFile(false);
+  const infoFar = R.parseMoov(far.moov), fragsFar = R.planFragments(infoFar, 1.5, 0);
+  assert.deepStrictEqual(fragsFar[0].spans, [[far.vOff[0], far.vOff[3] + 103], [3000, 3080]]);
+  assert.deepStrictEqual(fragsFar[0].spans.map(([a, b]) => b - a), [406, 80]);
+  const segFar = R.buildFragment(infoFar, fragsFar[0], 1, fragsFar[0].spans.map(([a, b]) => ({ start: a, data: far.file.subarray(a, b) })));
+  assert.strictEqual(segFar.length, R.listBoxes(segFar)[0].end + 8 + fragsFar[0].bytes);
+
+  // buffer: baixa até ter ~40 s à frente, para quando enche, e solta o que ficou para trás
+  const plan = (now, ranges, o) => R.bufferPlan({ now, ranges, ...o });
+  assert.deepStrictEqual(plan(0, []), { ahead: 0, want: true, remove: null });
+  assert.strictEqual(plan(10, [[0, 30]]).want, true);
+  assert.strictEqual(plan(10, [[0, 55]]).want, false, 'buffer cheio: o download espera');
+  assert.strictEqual(plan(10, [[0, 55]]).ahead, 45);
+  assert.strictEqual(plan(10, [[0, 30]], { ahead: 8 }).want, false, 'depois de faltar memória, guarda menos');
+  assert.strictEqual(plan(100, [[60, 90], [200, 240]]).want, true, 'o que está longe à frente não conta');
+  assert.strictEqual(plan(100, [[60, 99.9], [100, 150]]).ahead, 50, 'trechos colados contam juntos');
+  assert.deepStrictEqual(plan(100, [[60, 150]]).remove, [0, 88], 'passou de 12 s para trás: remove');
+  assert.strictEqual(plan(100, [[90, 150]]).remove, null, 'com folga, para não remover a toda hora');
 });
 
 // ---- Design system: contraste dos tokens (WCAG AA) nos dois temas, e CSS sem cor solta de marca ----

@@ -1,0 +1,253 @@
+/* =====================================================================
+   Modo TV (10 pés). Tudo aqui vale só com a classe `tv` no <body>: celular e tablet não mudam.
+   Medidas pensadas para uma tela de 1280×720; `tv.js` amplia o <body> (zoom) até a largura real.
+   ===================================================================== */
+
+body.tv { --tv-nav: 208px; --tv-pad: 60px; --tv-ring: #fff; overflow-x: hidden; cursor: default; }
+html.tv::-webkit-scrollbar, body.tv ::-webkit-scrollbar { display: none; }
+html.tv { scrollbar-width: none; }
+body.tv * { scrollbar-width: none; }
+body.tv .m-app { min-height: var(--tv-h, 720px); padding: 0 0 0 var(--tv-nav); }
+body.tv .m-app.no-tabs { padding-left: 0; }
+body.tv .m-app.enter .m-page > *, body.tv .m-app.enter .sv-hero, body.tv .m-app.enter .sv-rows > * { animation: none; }
+
+/* ---- anel de foco ---- */
+body.tv :focus, body.tv :focus-visible { outline: none; box-shadow: none; }
+body.tv .tv-focus { outline: 4px solid var(--tv-ring); outline-offset: 3px; box-shadow: 0 0 0 9px rgba(124, 140, 255, .55) !important; position: relative; z-index: 4; }
+body.tv .m-car-item, body.tv .sv-poster, body.tv .sv-wide { border-radius: 14px; transition: transform .12s ease; }
+body.tv .m-car-item.tv-focus, body.tv .sv-poster.tv-focus, body.tv .sv-wide.tv-focus { transform: scale(1.06); outline-offset: 5px; }
+body.tv .m-lesson.tv-focus { background: var(--elevated); transform: none; }
+body.tv .m-input.tv-focus { border-color: var(--accent); }
+[data-theme="light"] body.tv { --tv-ring: #1B2270; }
+
+/* ---- menu lateral ---- */
+body.tv .m-tabs { top: 0; bottom: 0; left: 0; right: auto; width: var(--tv-nav); height: auto; padding: 34px 16px; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 10px; border-top: 0; border-right: 1px solid var(--border); background: var(--bar); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.tv .m-rail-mark { display: block; width: 56px; height: 56px; margin: 6px 0 26px 12px; border-radius: 16px; color: var(--on-accent); background: var(--ds-grad-brand); display: grid; place-items: center; }
+body.tv .m-rail-mark svg { width: 36px; height: 36px; }
+body.tv .m-tab { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 14px; height: 60px; margin: 0; padding: 0 16px; border-radius: 14px; font-size: 19px; font-weight: 600; color: var(--text-soft); }
+body.tv .m-tab svg { width: 26px; height: 26px; transform: none; }
+body.tv .m-tab.active { background: var(--elevated) !important; color: var(--text); }
+body.tv .m-tab-ic { width: 30px; height: 30px; background: none !important; box-shadow: none !important; }
+body.tv .m-tab.active::before { display: none; }
+body.tv .m-tab.tv-focus { background: #fff !important; color: #0B0C10; outline: none; box-shadow: 0 0 0 5px rgba(124, 140, 255, .55) !important; }
+
+/* ---- página ---- */
+body.tv .m-page { max-width: none; margin: 0; padding: 30px var(--tv-pad) 60px; column-count: auto; }
+body.tv .m-page:has(> .m-group, > .m-box) { max-width: 820px; column-count: 1; }
+body.tv .m-title { font-size: 38px; margin-bottom: 22px; }
+body.tv .m-sec-head { margin: 30px 0 14px; }
+body.tv .m-sec-title { font-size: 25px; }
+body.tv .m-sec-head .m-link { display: none; } /* "Ver tudo": o menu já leva lá */
+body.tv .m-fav, body.tv .m-avatar-btn, body.tv .m-streak, body.tv .tip { display: none !important; }
+body.tv .m-muted { font-size: 17px; }
+
+/* prateleiras: espaço para o anel de foco não ser cortado pela rolagem */
+body.tv .m-carousel { display: block; overflow: hidden; padding: 16px var(--tv-pad) 20px 14px; margin: -16px calc(-1 * var(--tv-pad)) -8px -14px; }
+body.tv .tv-track { position: relative; display: flex; gap: 22px; width: max-content; min-height: 120px; }
+body.tv .tv-track.tv-active { will-change: transform; transition: transform .18s ease-out; }
+body.tv .m-car-item, body.tv .m-car-cover { width: 196px; }
+body.tv .m-car-cover { height: 286px; border-radius: 14px; }
+body.tv .m-car-name { font-size: 18px; }
+body.tv .m-car-meta { font-size: 15px; }
+body.tv .sv-poster { width: 196px; }
+body.tv .sv-wide { width: 330px; }
+body.tv .sv-name { font-size: 18px; margin-top: 10px; }
+body.tv .sv-meta { font-size: 15px; }
+body.tv .sv-grid { display: grid; grid-template-columns: repeat(auto-fill, 196px); gap: 30px 24px; margin-top: 28px; }
+
+/* ---- Início: destaque grande ---- */
+body.tv .hh { min-height: 452px; }
+body.tv .hh-inner { padding: 30px var(--tv-pad) 34px; }
+body.tv .m-topbar .m-mark { display: none; }
+body.tv .m-greet small { font-size: 18px; }
+body.tv .m-greet b { font-size: 28px; }
+body.tv .hh-main { gap: 48px; padding-top: 20px; align-items: center; }
+body.tv .hh-eyebrow { font-size: 16px; }
+body.tv .hh-title { font-size: 54px; margin-bottom: 14px; cursor: default; }
+body.tv .hh-sub { font-size: 21px; }
+body.tv .hh-next { font-size: 19px; }
+body.tv .hh-prog { height: 6px; max-width: 520px; margin: 22px 0 26px; }
+body.tv .hh-play { height: 64px; padding: 0 36px 0 30px; font-size: 21px; }
+body.tv .hh-poster { width: 208px; font-size: 56px; transform: none; box-shadow: 0 18px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.14); }
+body.tv .hh-poster img { object-fit: contain; background: rgba(8,10,20,.55); }
+body.tv .m-page.after-hh { padding-top: 6px; }
+
+/* ---- Vídeos ---- */
+body.tv .sv-hero { min-height: 452px; }
+body.tv .sv-hero-top { padding: 30px var(--tv-pad) 0; }
+body.tv .sv-hero-top .sv-chips { overflow: visible; flex-wrap: wrap; gap: 12px; }
+body.tv #sv-search { display: none; }
+body.tv .m-chip { font-size: 18px; padding: 10px 20px; min-height: 46px; }
+body.tv .sv-hero-body { padding: 0 var(--tv-pad) 34px; max-width: 760px; gap: 14px; }
+body.tv .sv-eyebrow { font-size: 16px; }
+body.tv .sv-hero-title { font-size: 54px; }
+body.tv .sv-hero-meta { font-size: 19px; }
+body.tv .sv-pill { font-size: 16px; }
+body.tv .sv-btn { height: 64px; padding: 0 34px; font-size: 21px; }
+body.tv .sv-hero-art { right: var(--tv-pad); top: 110px; width: 208px; }
+body.tv .sv-rows { gap: 30px; padding: 16px 0 60px var(--tv-pad); }
+body.tv .sv-row .m-sec-head { margin: 0 0 14px; }
+body.tv .sv-row .m-carousel { margin-right: 0; padding-right: var(--tv-pad); }
+body.tv .m-page > #c-search, body.tv .m-page > .m-seg { display: none; }
+
+/* ---- Série / canal ---- */
+body.tv .m-detail-hero { height: 250px; }
+body.tv .m-back-btn { width: 58px; height: 58px; top: 26px; left: var(--tv-pad); }
+body.tv .sd-head { gap: 30px; margin-top: -150px; }
+body.tv .sd-poster { width: 200px; }
+body.tv .m-detail-title { font-size: 44px; }
+body.tv .m-detail-meta { font-size: 19px; }
+body.tv #btn-resume-course { width: auto; max-width: 760px; height: 64px; padding: 0 32px; font-size: 21px; justify-content: flex-start; }
+body.tv .m-searchrow #l-favs, body.tv .m-lstat, body.tv .m-filters, body.tv .m-lesson .m-info-btn, body.tv .m-lesson .m-dl-btn, body.tv .m-lesson [data-dl], body.tv .m-detail-hero .m-fav { display: none !important; }
+body.tv .m-searchrow { max-width: 520px; margin-top: 22px; }
+body.tv .m-input { height: 58px; font-size: 20px; border-radius: 14px; }
+body.tv .sd-tabs { gap: 12px; flex-wrap: wrap; margin-top: 20px; padding: 6px; }
+body.tv .sd-tabs .m-chip { border-radius: 12px; }
+body.tv .m-lesson { padding: 14px; gap: 22px; border-radius: 16px; max-width: 1000px; }
+body.tv .m-lesson-thumb { width: 196px; height: 110px; }
+body.tv .m-lesson-title { font-size: 22px; }
+body.tv .m-lesson-sub { font-size: 17px; }
+body.tv .m-lesson-syn { font-size: 16px; }
+body.tv .sd-n { font-size: 18px; }
+
+/* ---- Conta ---- */
+body.tv .m-sec-label { font-size: 17px; margin-top: 30px; }
+body.tv .m-setting { min-height: 78px; padding: 14px 22px; gap: 18px; }
+body.tv .m-setting-title { font-size: 21px; }
+body.tv .m-setting-hint { font-size: 16px; }
+body.tv .m-profile-name { font-size: 24px; }
+body.tv .m-btn { min-height: 56px; font-size: 20px; }
+body.tv .m-btn.sm { min-height: 50px; font-size: 18px; padding: 0 22px; }
+body.tv .m-seg-inline button { font-size: 18px; min-height: 48px; padding: 0 20px; }
+body.tv .m-switch { transform: scale(1.25); margin-right: 8px; }
+body.tv .m-link { font-size: 19px; }
+body.tv .m-box { padding: 22px; }
+
+/* ---- Busca (teclado sempre na tela, resultados ao lado) ---- */
+body.tv .tvs { display: flex; gap: 40px; align-items: flex-start; }
+body.tv .tvs-left { flex: none; width: 400px; position: sticky; top: 30px; }
+body.tv .tvs-right { flex: 1; min-width: 0; }
+body.tv .tvs-right h2 { font-size: 25px; margin: 8px 0 20px; }
+body.tv .tvs .sv-grid { grid-template-columns: repeat(auto-fill, 172px); }
+body.tv .tvs .sv-poster { width: 172px; }
+
+/* ---- teclado na tela ---- */
+.tvk-field { display: flex; align-items: center; min-height: 62px; padding: 0 20px; border-radius: 14px; background: var(--surface); border: 2px solid var(--accent); font-size: 26px; font-weight: 600; white-space: pre; overflow: hidden; }
+.tvk-field .tvk-ph { color: var(--text-2); font-weight: 500; }
+.tvk-caret { width: 3px; height: 32px; margin-left: 3px; background: var(--accent); animation: tvk-blink 1s steps(2) infinite; }
+@keyframes tvk-blink { 50% { opacity: 0; } }
+.tvk-keys { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.tvk-row { display: flex; gap: 8px; }
+.tvk-key { flex: 1 1 0; min-width: 0; height: 56px; border-radius: 12px; border: 1px solid var(--border); background: var(--elevated); color: var(--text); font: 600 23px var(--ds-font); cursor: pointer; }
+.tvk-key.tvk-act { font-size: 17px; }
+.tvk-key.wide { flex-grow: 2.4; }
+.tvk-key.on { background: var(--accent); color: var(--on-accent); }
+.tvk-key.primary { background: var(--accent); color: var(--on-accent); flex-grow: 1.4; }
+body.tv .tvk-key.tv-focus { background: #fff; color: #0B0C10; outline-offset: 1px; box-shadow: 0 0 0 6px rgba(124, 140, 255, .55) !important; }
+.tvk-back { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 6, 10, .72); }
+.tvk-panel { width: 860px; max-width: 96%; padding: 24px 28px 30px; border-radius: 26px 26px 0 0; background: var(--bar); border: 1px solid var(--border); border-bottom: 0; }
+.tvk-label { font-size: 19px; color: var(--text-2); margin-bottom: 10px; min-height: 24px; }
+
+/* ---- login ---- */
+body.tv .m-login { min-height: var(--tv-h, 720px); }
+body.tv .m-app.no-tabs.m-page { max-width: 640px; margin: 0 auto; padding-top: 28px; }
+body.tv .m-login-card { max-width: none; padding: 30px; }
+body.tv .m-login-title { font-size: 32px; }
+body.tv .m-login-sub, body.tv .m-login-note { font-size: 18px; }
+body.tv .m-login-note { max-width: none; }
+body.tv .m-feats b, body.tv .m-checks li, body.tv .m-ob-steps li, body.tv .m-why p, body.tv .m-why b { font-size: 18px; }
+body.tv .m-feats small { font-size: 16px; }
+body.tv .m-pw-eye { display: none; }
+
+/* ---- login por QR ---- */
+body.tv .tvq { min-height: var(--tv-h, 720px); display: flex; align-items: center; justify-content: center; gap: 70px; padding: 40px 70px; background: radial-gradient(90% 70% at 20% 0%, rgba(124, 140, 255, .22), transparent 62%); }
+.tvq-left { flex: 1; max-width: 600px; }
+.tvq-brand { display: flex; align-items: center; gap: 14px; font-size: 26px; font-weight: 700; margin-bottom: 26px; }
+.tvq-brand .m-login-mark { width: 54px; height: 54px; border-radius: 16px; }
+.tvq h1 { font-size: 46px; line-height: 1.08; margin: 0 0 22px; letter-spacing: -.02em; }
+.tvq-steps { margin: 0 0 20px; padding: 0; list-style: none; counter-reset: tvq; display: flex; flex-direction: column; gap: 14px; }
+.tvq-steps li { counter-increment: tvq; display: flex; gap: 16px; align-items: flex-start; font-size: 22px; line-height: 1.3; }
+.tvq-steps li::before { content: counter(tvq); flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--elevated); border: 1px solid var(--border); font-size: 18px; font-weight: 700; color: var(--accent); }
+.tvq-alt { font-size: 18px; color: var(--text-2); line-height: 1.45; margin: 0 0 24px; }
+.tvq-actions { display: flex; gap: 14px; flex-wrap: wrap; }
+.tvq-actions .m-btn { width: auto; padding: 0 28px; }
+.tvq-right { flex: none; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.tvq-qr { width: 360px; height: 360px; padding: 6px; border-radius: 26px; background: #fff; display: grid; place-items: center; box-shadow: 0 30px 80px rgba(0, 0, 0, .5), 0 0 0 1px rgba(124, 140, 255, .4); }
+.tvq-qr svg { width: 100%; height: 100%; display: block; }
+.tvq-qr .m-spinner { border-color: rgba(11, 12, 16, .15); border-top-color: #4251DD; }
+.tvq-code { text-align: center; }
+.tvq-code small { display: block; font-size: 17px; color: var(--text-2); margin-bottom: 4px; }
+.tvq-code b { font: 800 44px ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: .16em; }
+.tvq-note { font-size: 16px; color: var(--text-2); max-width: 360px; text-align: center; line-height: 1.4; }
+.tvq .m-err { font-size: 18px; }
+
+/* ---- player ---- */
+body.tv .m-player-ui { padding: 34px 60px 40px; }
+body.tv .m-player-top > div { font-size: 26px; }
+body.tv .m-player-top .p-sub { font-size: 18px; }
+body.tv #p-fit, body.tv #p-pip, body.tv #p-rotate, body.tv #p-done, body.tv #p-notes, body.tv #p-rate, body.tv #p-rew, body.tv #p-fwd { display: none; }
+body.tv .m-player-play { width: 104px; height: 104px; }
+body.tv .m-player-play svg { width: 44px; height: 44px; }
+body.tv .m-seek { height: 26px; pointer-events: none; }
+body.tv .m-seek::-webkit-slider-runnable-track { height: 8px; border-radius: 8px; }
+body.tv .m-seek::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -7px; }
+body.tv #p-time, body.tv #p-buf-info { font-size: 20px; }
+body.tv .m-player-ui > div:nth-last-child(2) > div { align-items: center; margin-top: 8px; }
+body.tv #p-next { font-size: 20px; padding: 10px 20px !important; border-radius: 12px; background: rgba(255, 255, 255, .12); color: #fff; }
+body.tv #p-next.tv-focus { background: #fff; color: #0B0C10; }
+.tvp-help { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 16px; color: rgba(255, 255, 255, .6); pointer-events: none; }
+body.tv .p-hint { font-size: 28px; padding: 20px 30px; }
+body.tv .p-hint.seek { left: 50%; right: auto; top: 62%; transform: translate(-50%, -50%); opacity: 1; animation: none; }
+body.tv .m-p-end h3 { font-size: 32px; }
+body.tv .m-p-end .m-btn { max-width: 560px; }
+body.tv .m-player-loading { font-size: 22px; }
+body.tv .p-toast { font-size: 20px; }
+
+/* ---- Conectar uma TV (no celular; fora do modo TV) ---- */
+.tvp-cam { position: relative; border-radius: 16px; overflow: hidden; background: #000; aspect-ratio: 1; max-height: 46vh; margin: 0 auto; width: 100%; }
+.tvp-cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tvp-cam::after { content: ''; position: absolute; inset: 14%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); }
+.tvp-code { text-align: center; font: 700 26px ui-monospace, Consolas, monospace; letter-spacing: .3em; }
+.tvp-or { font-size: 13px; color: var(--text-2); text-align: center; margin: 2px 0; }
+.tvp-ok { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 10px 0; }
+.tvp-ok .m-p-end-ck { width: 56px; height: 56px; }
+.tv-dev { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.tv-dev > span { flex: 1; min-width: 0; }
+.tv-dev b { display: block; font-weight: 600; }
+.tv-dev small { color: var(--text-2); font-size: 13px; }
+
+/* ---- navegadores de TV antigos (webOS 22 = Chromium 87) não têm `aspect-ratio`: as capas ganham altura fixa ---- */
+body.tv .sv-poster-cover { height: 294px; }
+body.tv .tvs .sv-poster-cover { height: 258px; }
+body.tv .sv-wide-cover { height: 186px; }
+body.tv .hh-poster, body.tv .sv-hero-art { height: 312px; }
+body.tv .sd-poster { height: 300px; }
+body.tv .p-diag { font-size: 16px; }
+
+/* =====================================================================
+   Desempenho na TV (Chromium 87, 1 GB, 4 núcleos): nada de desfoque nem vidro, sombras só onde não rola,
+   fundo parado. De longe o visual é o mesmo: fundos sólidos e os degradês fixos das capas.
+   ===================================================================== */
+body.tv::before { display: none; } /* fundo "aurora" animado: um degradê do tamanho da tela repintado sem parar */
+html.tv { background: var(--bg); }
+body.tv *, body.tv *::before, body.tv *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body.tv img { filter: none !important; }
+body.tv .hh-bg img, body.tv .sv-hero-bg, body.tv .m-detail-hero > img { display: none; } /* capas desfocadas de fundo: fica o degradê */
+body.tv .m-car-cover, body.tv .sv-poster-cover, body.tv .sv-wide-cover, body.tv .m-lesson, body.tv .m-chip, body.tv .m-chip.active,
+body.tv .hh-poster, body.tv .sv-hero-art, body.tv .sd-poster, body.tv .m-login-card, body.tv .hh-play, body.tv .sv-btn, body.tv .m-btn { box-shadow: none; }
+body.tv .hh-title, body.tv .sv-hero-title { text-shadow: none; }
+body.tv .m-box, body.tv .m-group { background: var(--surface); }
+body.tv .m-btn.secondary { background: var(--elevated); }
+body.tv .sv-chips .m-chip { background: #1C1F29; }
+body.tv .sv-chips .m-chip.active { background: #F2F3F7; }
+body.tv .hh-shade, body.tv .sv-hero-shade { background: linear-gradient(90deg, rgba(11, 12, 16, .62), rgba(11, 12, 16, .28) 70%), linear-gradient(180deg, rgba(11, 12, 16, .35), rgba(11, 12, 16, .3) 45%, var(--bg) 100%); }
+/* cartão sem capa: degradê mais sóbrio (o painel da TV satura as cores) e iniciais discretas */
+body.tv .m-cover-fallback::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11, 12, 16, .3), rgba(11, 12, 16, .62)); }
+body.tv .m-cover-fallback span { position: relative; z-index: 1; opacity: .8; }
+body.tv .m-prog-fill, body.tv .hh-prog i { box-shadow: none; }
+body.tv .m-sec-title::before { box-shadow: none; }
+/* movimento reduzido (padrão na TV): sem transições; só o que indica espera continua girando */
+body.tv.tv-calm *, body.tv.tv-calm *::before, body.tv.tv-calm *::after { transition: none !important; }
+body.tv.tv-calm *:not(.m-spinner):not(.m-spin):not(.tvk-caret) { animation: none !important; }
+body.tv.tv-calm .m-car-item.tv-focus, body.tv.tv-calm .sv-poster.tv-focus, body.tv.tv-calm .sv-wide.tv-focus { transform: none; }
+.tv-fps { position: fixed; top: 6px; right: 8px; z-index: 200; padding: 4px 10px; border-radius: 8px; background: rgba(0, 0, 0, .78); color: #7CFF9B; font: 600 14px ui-monospace, Consolas, monospace; pointer-events: none; }

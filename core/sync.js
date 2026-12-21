@@ -11,6 +11,9 @@ const CONFIG = {
 const AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts';
 const REFRESH = 'https://securetoken.googleapis.com/v1/token';
 const DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/users/${uid}/sync/state`;
+// Pareamento da TV: documento temporário dentro da própria conta (as regras já liberam users/{uid}/**).
+const PAIR_DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/users/${uid}/tv/pair`;
+const PAIR_TTL = 45 * 1000; // o token de login do Telegram vale ~30 s
 const MAX_JSON = 900 * 1024; // limite de 1 MB por documento do Firestore
 
 // Junta o estado local com o da nuvem, sem perder nada: progresso por aula vence quem
@@ -221,6 +224,40 @@ class SyncService {
       body: JSON.stringify({ fields: { tgPhone: { stringValue: String(phone || '') } } }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j.error && j.error.message) || 'HTTP ' + r.status); }
+  }
+
+  // ---- Pareamento da TV pela conta Lectern (TV e celular na mesma conta) ----
+  // A TV publica o token de login do Telegram que está na tela, com um código curto; o celular, na mesma conta,
+  // busca pelo código e aprova o login. O documento vale poucos segundos e é apagado quando a TV entra.
+  async pairPublish(token, code) {
+    if (!this.signedIn) return false;
+    const r = await fetch(PAIR_DOC(this.uid), {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { token: { stringValue: String(token || '') }, code: { stringValue: String(code || '') }, at: { integerValue: String(Date.now()) } } }),
+    });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j.error && j.error.message) || 'HTTP ' + r.status); }
+    return true;
+  }
+
+  // Token que a TV publicou, se o código confere e ainda está fresco; senão null.
+  async pairFetch(code, now = Date.now()) {
+    if (!this.signedIn) throw new Error('NOT_SIGNED_IN');
+    const r = await fetch(PAIR_DOC(this.uid), { headers: { Authorization: 'Bearer ' + (await this._token()) } });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const f = (await r.json()).fields || {};
+    const val = (k) => (f[k] && (f[k].stringValue ?? f[k].integerValue)) || '';
+    const want = String(code || '').replace(/\D/g, '');
+    if (!val('token') || !want || val('code') !== want) return null;
+    if (Math.abs(now - Number(val('at'))) > PAIR_TTL) return null;
+    return val('token');
+  }
+
+  async pairClear() {
+    if (!this.signedIn) return false;
+    try { await fetch(PAIR_DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + (await this._token()) } }); } catch {}
+    return true;
   }
 
   // Esquecer o telefone: apaga neste aparelho e na conta (se estiver logada).

@@ -36,7 +36,8 @@ boot();
   const hide = () => {
     if (done) return;
     done = true;
-    const wait = Math.max(0, 2600 - (performance.now() - t0));
+    const min = document.documentElement.classList.contains('tvlite') ? 1500 : 2600; // na TV a abertura é mais curta
+    const wait = Math.max(0, min - (performance.now() - t0));
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, wait);
   };
   window.addEventListener('lectern:ready', hide, { once: true });

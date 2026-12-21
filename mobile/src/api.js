@@ -2,12 +2,13 @@ import { TelegramService } from '../../core/telegram.js';
 import { SyncService } from '../../core/sync.js';
 import { MobileStorage } from './adapters/storage.js';
 import { SW_BASE } from './adapters/swbase.js';
+import { detectTv } from './ui/tv-focus.js';
 
 const DRIVE_UNAVAILABLE = () => Promise.reject(new Error('Google Drive indisponível no celular'));
 
 export function createMobileApi() {
   const store = new MobileStorage();
-  const tg = new TelegramService({ store, maxParallel: 8, ahead: 3, senders: 4, patchMdat: true });
+  const tg = new TelegramService({ store, maxParallel: 8, ahead: 3, senders: 4, patchMdat: true, device: detectTv() ? 'Lectern TV' : '' });
   const sync = new SyncService(store);
 
   const listeners = new Set();
@@ -43,6 +44,15 @@ export function createMobileApi() {
     login: () => tg.login(),
     submit: async (kind, value) => tg.submit(kind, value),
     logout: () => tg.logout(),
+    // Login por QR: a TV mostra (qrLogin*), o celular aprova (acceptLoginToken) e lista/encerra as sessões.
+    qrLoginStart: () => { tg.qrLogin().then((done) => { if (done) sync.pairClear().catch(() => {}); }); return true; },
+    qrLoginStop: async () => { tg.qrLoginStop(); if (sync.signedIn) sync.pairClear().catch(() => {}); },
+    // Código curto: TV e celular na mesma conta Lectern trocam o token por um documento temporário da conta.
+    pairPublish: (token, code) => sync.pairPublish(token, code),
+    pairFetch: (code) => sync.pairFetch(code),
+    acceptLoginToken: (token) => tg.acceptLoginToken(token),
+    listSessions: () => tg.listSessions(),
+    endSession: (hash) => tg.endSession(hash),
     me: () => tg.me(),
     listCourses: () => tg.listCourses(),
     syncStatus: async () => store.data.sync,

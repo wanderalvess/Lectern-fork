@@ -29,6 +29,43 @@ const courses = [
   { ...base, id: '7', title: 'Promos Tech - Cupons e ofertas', index: false, kind: null, count: 0 },
   { ...base, id: '8', title: 'Telegram Brasil', index: false, kind: null, count: 0 },
 ];
+// `?login`: conta nova. O login de exemplo termina de verdade (qualquer número e código) e os canais
+// chegam sem tipo, para ver o primeiro acesso inteiro; `setKind` passa a valer.
+const FRESH = typeof location !== 'undefined' && location.search.includes('login');
+const MEDIA = ['movie', 'series', 'anime', 'video', 'sports'];
+if (FRESH) {
+  for (const c of courses) { c.kind = c.hasIndex ? 'course' : null; c.library = false; if (!c.hasIndex) c.index = false; }
+  courses.push(
+    { ...base, id: '30', title: 'Receitas da Vó', index: false, kind: null, count: 0 },
+    { ...base, id: '31', title: 'Vagas de TI Remoto', index: false, kind: null, count: 0 },
+    { ...base, id: '32', title: 'Séries HD Dubladas', index: null, kind: null, count: 0 },
+    { ...base, id: '33', title: 'Grupo da Família', index: false, kind: null, count: 0 },
+    { ...base, id: '34', title: 'Avisos do Condomínio', index: false, kind: null, count: 0 },
+  );
+}
+// `?many`: biblioteca grande (300 canais de vídeo) para medir o desempenho das prateleiras, sobretudo no modo TV.
+if (typeof location !== 'undefined' && location.search.includes('many')) {
+  const kinds = ['series', 'movie', 'anime', 'video', 'course'];
+  const names = ['Crônicas', 'Império', 'Galáxia', 'Detetives', 'Reino', 'Oceano', 'Aurora', 'Vento Norte', 'Cidade Baixa', 'Últimos Dias'];
+  for (let i = 0; i < 300; i++) {
+    const kind = kinds[i % kinds.length];
+    courses.push({ ...base, id: String(1000 + i), title: `${names[i % names.length]} ${Math.floor(i / names.length) + 1} — ${kind}`, count: 12 + (i % 40), kind, library: kind !== 'course', hasIndex: kind === 'course' });
+  }
+}
+function applyKind(id, kind) {
+  const c = courses.find((x) => x.id === id);
+  if (!c) return kind;
+  delete c.reading;
+  if (MEDIA.includes(kind)) Object.assign(c, { kind, library: true, index: true, count: c.count || 24 });
+  else if (kind === 'course') Object.assign(c, { kind: 'course', library: false, index: true });
+  else if (kind === 'book') Object.assign(c, { kind: 'comic', reading: 'book', library: false, index: false });
+  else if (kind === 'none') Object.assign(c, { kind: null, library: false, index: false });
+  else Object.assign(c, { kind, library: false, index: false });
+  return kind;
+}
+let emit = () => {};
+let qrT = null, pair = null, tvs = [];
+let logged = !FRESH;
 const lessons = Array.from({ length: 12 }, (_, i) => ({
   id: 10 + i, courseId: '1', title: `${Math.floor(i / 4) + 1}.${(i % 4) + 1} - Aula de exemplo ${i + 1}`,
   duration: 600 + i * 70, size: 1e8, section: `Módulo ${Math.floor(i / 4) + 1}`, caption: '',
@@ -106,7 +143,7 @@ window.api = {
   setFavorite: async (k, on) => { if (on) favs[k] = 1; else delete favs[k]; return true; },
   getComicProgress: async () => comicProg,
   setComicPage: async (cid, id, page) => { comicProg[String(id)] = { page, at: Date.now() }; return true; },
-  state: async () => ({ base: '/sw-video', hasCredentials: !location.search.includes('login'), hasSession: true, settings, sync, library: {} }),
+  state: async () => ({ base: '/sw-video', hasCredentials: logged, hasSession: true, settings, sync, library: {} }),
   init: async () => true,
   syncSummary: async () => ({ courses: 0, comics: 0 }),
   syncRefreshVerified: async () => false,
@@ -136,8 +173,29 @@ window.api = {
   getLessons: async () => lessons,
   getMaterials: async () => [],
   setSettings: async (p) => Object.assign(settings, p),
-  syncStatus: async () => sync, syncNow: noop, syncSignIn: noop, syncSignOut: noop, syncResetPassword: noop,
-  setHidden: noop, setKind: noop, setLibrary: noop, setProgress: noop, getNote: async () => '', setNote: noop,
-  prefetch: noop, saveCredentials: noop, login: noop, submit: noop, logout: noop, download: noop,
-  onEvent: () => {},
+  syncStatus: async () => sync, syncNow: noop, syncSignOut: noop, syncResetPassword: noop,
+  setHidden: noop, setKind: async (id, kind) => (FRESH ? applyKind(id, kind) : true), setLibrary: noop, setProgress: noop, getNote: async () => '', setNote: noop,
+  prefetch: noop, saveCredentials: async () => { logged = true; return true; }, logout: noop, download: noop,
+  syncSignIn: async () => { logged = true; return true; }, setPhone: noop, forgetPhone: noop,
+  login: async () => { if (FRESH) setTimeout(() => emit({ type: 'login-ask', kind: 'phone' }), 50); return true; },
+  submit: async (kind) => { if (FRESH) setTimeout(() => emit(kind === 'phone' ? { type: 'login-ask', kind: 'code' } : { type: 'login-done' }), 400); return true; },
+  // Modo TV: login por QR de exemplo. O token muda a cada 30 s; `window.__mockQrApprove()` faz o papel do celular
+  // (com `?qrauto` na URL, aprova sozinho depois de 8 s).
+  qrLoginStart: () => {
+    clearInterval(qrT);
+    let n = 0;
+    const tick = () => emit({ type: 'login-qr', token: btoa(String.fromCharCode(...Array.from({ length: 33 }, (_, i) => (i * 7 + n * 13) % 256))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), ttl: 30000 }, n++);
+    setTimeout(tick, 600);
+    qrT = setInterval(tick, 30000);
+    window.__mockQrApprove = () => { clearInterval(qrT); logged = true; emit({ type: 'login-done' }); };
+    if (location.search.includes('qrauto')) setTimeout(() => window.__mockQrApprove(), 8000);
+    return true;
+  },
+  qrLoginStop: async () => { clearInterval(qrT); },
+  pairPublish: async (token, code) => { pair = { token, code }; return true; },
+  pairFetch: async (code) => (pair && pair.code === code ? pair.token : code === '1234' ? 'AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tng' : null),
+  acceptLoginToken: async () => { await new Promise((r) => setTimeout(r, 700)); const s = { hash: String(100 + tvs.length), device: 'Lectern TV', platform: 'Web', app: 'Lectern', where: 'Brasil', current: false }; tvs.push(s); return s; },
+  listSessions: async () => [{ hash: '1', device: 'Este celular', current: true }, ...tvs],
+  endSession: async (hash) => { tvs = tvs.filter((x) => x.hash !== hash); return true; },
+  onEvent: (fn) => { emit = fn; if (FRESH) setTimeout(() => emit({ type: 'course-index', id: '32', ok: false }), 6000); },
 };

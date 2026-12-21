@@ -50,7 +50,16 @@
     @keyframes sp-grid{to{background-position:0 44px}}
     @keyframes sp-rise{0%{opacity:0;transform:translateY(0)}15%{opacity:.8}100%{opacity:0;transform:translateY(-70vh)}}
     @media (prefers-reduced-motion:reduce){#splash *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
+    /* TV (webOS etc.): abertura leve — sem grade em perspectiva, partículas, desfoque nem mistura de camadas */
+    .tvlite #splash .grid,.tvlite #splash .dot,.tvlite #splash .orb{display:none}
+    .tvlite #splash .glow{animation:none;opacity:.9}
+    .tvlite #splash .flip{animation:none}
+    .tvlite #splash .word span{filter:none;animation-duration:.4s}
+    .tvlite #splash .word::after{display:none}
+    .tvlite #splash .bar i{animation:none;width:100%}
+    .tvlite #splash{transition:opacity .3s ease}
   </style>
+  <script>if(/Web0S|webOS|SMART-TV|SmartTV|Tizen|Android TV|AFT|BRAVIA|HbbTV/i.test(navigator.userAgent)||/[?&]tv=1/.test(location.search))document.documentElement.className+=' tvlite'</script>
 </head>
 <body>
   <div id="app"></div>

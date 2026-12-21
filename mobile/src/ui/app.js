@@ -15,6 +15,12 @@ import { getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from '.
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { App as CapApp } from '@capacitor/app';
 import { pipSupported, pipSetState, pipEnter } from '../adapters/pip.js';
+import { suggestKind, summarize } from './suggest-kind.js';
+import { TV, tvInit, tvSet, oskKeysHtml, oskPress } from './tv.js';
+import { seekStep } from './tv-focus.js';
+import { attachMse, mseAvailable } from './tv-mse.js';
+import { qrSvg } from './qr.js';
+import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
 
 // Imagem 1x1 transparente: sem ela o WebView desenha um "play" preto gigante e esticado antes do 1º quadro.
 const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -150,7 +156,7 @@ async function boot() {
 
   if (!st.hasCredentials) {
     state.loginStep = 0;
-    if (!localStorage.getItem('lectern-onboarded')) { state.onboard = 0; renderOnboard(); return; }
+    if (!localStorage.getItem('lectern-onboarded')) { state.onboard = 'welcome'; renderOnboard(); return; }
     renderLogin();
     return;
   }
@@ -158,15 +164,28 @@ async function boot() {
   const ok = await api.init();
   if (ok) {
     await loadData();
+    if (setupPending()) startSetup(false); // fechou o app no meio do primeiro acesso: retoma
     render();
     checkUpdate().then((u) => { if (u && !state.update) { state.update = u; if (state.tab === 'home' && !state.activeCourse && !state.playerLesson) render(); } });
+  } else startTgLogin();
+}
+
+// Depois das chaves vem o login do Telegram: na TV começa pelo QR (o celular aprova); no celular, pelo número.
+function startTgLogin() {
+  state.loginStep = 2;
+  state.loginKind = 'phone';
+  if (TV && api.qrLoginStart) {
+    state.loginVia = 'qr'; state.tvQr = null; state.tvQrErr = ''; state.tvPairCode = '';
+    renderLogin();
+    // a conta Lectern pode ter acabado de entrar (tela anterior): é ela que libera o código de 4 números
+    Promise.resolve(api.state()).then((st) => { state.sync = st.sync || state.sync; }).catch(() => {}).finally(() => api.qrLoginStart());
   } else {
-    state.loginStep = 2;
-    state.loginKind = 'phone';
+    state.loginVia = 'phone';
     renderLogin();
     api.login();
   }
 }
+const onQrScreen = () => state.loginVia === 'qr' && state.loginStep === 2 && !state.onboard && !!document.querySelector('.tvq');
 
 api.onEvent(async (ev) => {
   if (ev.type === 'course-index' || ev.type === 'course-count') {
@@ -178,6 +197,15 @@ api.onEvent(async (ev) => {
     }
     return;
   }
+  if (ev.type === 'login-qr') { // token novo (a cada ~30 s): redesenha o QR; o código curto continua o mesmo
+    const code = state.sync && state.sync.email && api.pairPublish ? (state.tvPairCode ||= newPairCode()) : '';
+    state.tvQr = { token: ev.token, code };
+    state.tvQrErr = '';
+    if (code) Promise.resolve(api.pairPublish(ev.token, code)).catch(() => { if (state.tvQr) state.tvQr.code = ''; if (onQrScreen()) renderLogin(); });
+    if (onQrScreen()) renderLogin();
+    return;
+  }
+  if (ev.type === 'login-qr-error') { state.tvQr = null; state.tvQrErr = ev.message || 'Error'; if (onQrScreen()) renderLogin(); return; }
   if (ev.type === 'login-ask') {
     state.loginBusy = false;
     state.loginStep = ev.kind === 'phone' ? 2 : 3;
@@ -191,47 +219,246 @@ api.onEvent(async (ev) => {
   } else if (ev.type === 'login-failed') {
     state.loginBusy = false;
     state.loginErr = ev.message || 'Failed';
-    state.loginStep = 2;
-    state.loginKind = 'phone';
-    renderLogin();
-    api.login();
+    startTgLogin();
   } else if (ev.type === 'login-done') {
     state.loginBusy = false;
+    state.loginVia = null; state.tvQr = null;
     await loadData();
+    if (setupPending()) startSetup(false);
     render();
   }
 });
 
-// Boas-vindas para quem abre o app pela primeira vez: 3 telas curtas antes do login.
+// ---- Primeiro acesso ----
+// 'lectern-onboarded': já viu as boas-vindas. Quem já usava o app tem essa marca e nunca entra no fluxo novo sozinho.
+// 'lectern-setup': 'pending' das boas-vindas até o fim de "Montar sua biblioteca" + preferências; depois 'done'.
+// 'lectern-tips': dicas do Início que ainda faltam mostrar (só para quem passou pelo fluxo ou pediu para refazer).
+const setupPending = () => !TV && localStorage.getItem('lectern-setup') === 'pending'; // na TV não há "Montar sua biblioteca": isso se faz no celular
 const heroFeatures = () => [['video', 'm.hero.f1', 'm.hero.f1d'], ['reading', 'm.hero.f2', 'm.hero.f2d'], ['spark', 'm.hero.f3', 'm.hero.f3d']]
   .map(([ic, ti, de]) => `<li><span class="m-feat-ic">${icons[ic](20)}</span><span><b>${t(ti)}</b><small>${t(de)}</small></span></li>`).join('');
 const heroBlock = () => `<div class="m-hero-brand"><div class="m-login-mark big">${icons.play(36)}</div><div class="m-login-name">Lectern</div><p class="m-hero-tag">${t('m.hero.tag')}</p></div>`;
+const smallBrand = () => `<div class="m-login-brand"><div class="m-login-mark">${icons.play(30)}</div><div class="m-login-name">Lectern</div></div>`;
+const howBlock = () => `<ol class="m-ob-steps"><li>${t('m.ob.how.s1')}</li><li>${t('m.ob.how.s2')}</li><li>${t('m.ob.how.s3')}</li></ol>
+  <ul class="m-checks"><li>${t('m.ob.2.p1')}</li><li>${t('m.ob.2.p2')}</li><li>${t('m.ob.2.p3')}</li></ul>`;
+const langSeg = () => `<div class="m-seg m-seg-inline ob-lang" role="group" aria-label="${t('m.settings.lang')}">${[['pt', 'PT'], ['en', 'EN'], ['es', 'ES']].map(([k, l]) => `<button class="${state.lang === k ? 'active' : ''}" data-ob-lang="${k}">${l}</button>`).join('')}</div>`;
+const bindLangSeg = (again) => root.querySelectorAll('[data-ob-lang]').forEach((el) => {
+  el.onclick = async () => { state.lang = el.dataset.obLang; try { state.settings = await api.setSettings({ lang: state.lang }); } catch {} again(); };
+});
 
+// Antes do login: 'welcome' (uma tela só), 'how' (como funciona) e 'keys' (guia das chaves, aberto pelo login).
 function renderOnboard() {
-  const n = state.onboard;
-  const last = n === 2;
-  const body = n === 0 ? `<ul class="m-feats">${heroFeatures()}</ul>`
-    : n === 1 ? `<div class="m-ob-ic">${icons.shield(34)}</div><ul class="m-checks"><li>${t('m.ob.2.p1')}</li><li>${t('m.ob.2.p2')}</li><li>${t('m.ob.2.p3')}</li></ul>`
-    : `<div class="m-ob-ic">${icons.key(34)}</div><p class="m-login-sub">${t('m.ob.3.d')}</p>
-       <ol class="m-ob-steps"><li>${t('m.ob.3.s1')}</li><li>${t('m.ob.3.s2')}</li><li>${t('m.ob.3.s3')}</li></ol>
-       <a class="m-btn secondary" href="https://my.telegram.org" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">${t('m.ob.3.open')}</a>
-       <p class="m-muted">${t('m.ob.3.note')}</p>`;
+  const v = state.onboard;
+  const card = v === 'keys' ? `
+        <h1 class="m-login-title">${t('m.ob.3.t')}</h1>
+        <div class="m-stack"><div class="m-ob-ic">${icons.key(34)}</div><p class="m-login-sub">${t('m.ob.3.d')}</p>
+          <ol class="m-ob-steps"><li>${t('m.ob.3.s1')}</li><li>${t('m.ob.3.s2')}</li><li>${t('m.ob.3.s3')}</li></ol>
+          <a class="m-btn secondary" href="https://my.telegram.org" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">${t('m.ob.3.open')}</a>
+          <p class="m-muted">${t('m.ob.3.note')}</p>
+          <button id="ob-back" class="m-btn">${t('m.ob.back')}</button>
+        </div>`
+    : v === 'how' ? `
+        <h1 class="m-login-title">${t('m.ob.how.t')}</h1>
+        <div class="m-stack">${howBlock()}
+          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
+          <button id="ob-back" class="m-link" style="align-self:center">${t('m.ob.back')}</button>
+        </div>`
+    : `
+        <h1 class="m-login-title">${t('m.ob.1.t')}</h1>
+        <p class="m-login-sub">${t('m.ob.1.d')}</p>
+        <div class="m-stack"><ul class="m-feats">${heroFeatures()}</ul>
+          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
+          <button id="ob-how" class="m-link" style="align-self:center">${t('m.ob.how.t')}</button>
+        </div>`;
   root.innerHTML = `
     <div class="m-app no-tabs m-page m-login">
-      ${n === 0 ? heroBlock() : `<div class="m-login-brand"><div class="m-login-mark">${icons.play(30)}</div><div class="m-login-name">Lectern</div></div>`}
-      <div class="m-steps">${[0, 1, 2].map((i) => `<div class="m-step ${n >= i ? 'active' : ''}"></div>`).join('')}</div>
+      ${v === 'welcome' ? heroBlock() : smallBrand()}
+      <div class="m-login-card">${card}</div>
+      ${v === 'welcome' ? langSeg() : ''}
+    </div>`;
+  window.scrollTo(0, 0);
+  const enter = () => {
+    if (!TV && !localStorage.getItem('lectern-onboarded')) localStorage.setItem('lectern-setup', 'pending'); // conta nova neste aparelho: segue o fluxo depois do login
+    localStorage.setItem('lectern-onboarded', '1');
+    state.onboard = null; state.loginStep = 0; renderLogin();
+  };
+  document.getElementById('ob-next')?.addEventListener('click', enter);
+  document.getElementById('ob-how')?.addEventListener('click', () => { state.onboard = 'how'; renderOnboard(); });
+  document.getElementById('ob-back')?.addEventListener('click', () => {
+    if (v === 'keys') { state.onboard = null; renderLogin(); } else { state.onboard = 'welcome'; renderOnboard(); }
+  });
+  bindLangSeg(renderOnboard);
+}
+
+// Depois do primeiro login: "Montar sua biblioteca" (pulável) e preferências. `redo`: aberto pela tela Conta.
+function startSetup(redo) {
+  state.setup = { step: redo ? 'intro' : 'library', redo: !!redo, touched: {}, showNone: false, busy: false };
+  state.kindPick = null; state.activeCourse = null; state.playerLesson = null;
+}
+function finishSetup() {
+  localStorage.setItem('lectern-setup', 'done');
+  localStorage.setItem('lectern-tips', TIPS.join(','));
+  state.setup = null; state.kindPick = null; state.tab = 'home'; state._lastTab = null;
+  render();
+}
+const SETUP_ORDER = ['course', 'movie', 'series', 'anime', 'video', 'sports', 'comic', 'book', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio', 'none'];
+const setupList = () => state.courses.filter((c) => !c.hidden);
+// Tipo de cada canal nesta etapa: o que a pessoa ajustou aqui, senão a sugestão.
+function setupPick(c) {
+  return state.setup.touched[c.id] || suggestKind({ ...c, hasIndex: c.hasIndex || (c.index === true && !c.library) }, selKind(c));
+}
+
+function setupLibraryHtml() {
+  const su = state.setup;
+  const list = setupList();
+  const picks = {}; list.forEach((c) => { picks[c.id] = setupPick(c); });
+  const sum = summarize(picks);
+  const shown = list.length - sum.none;
+  const checking = list.filter((c) => c.index == null).length;
+  const sumText = [['video', 'm.su.nVideo'], ['reading', 'm.su.nReading'], ['explore', 'm.su.nExplore'], ['none', 'm.su.nNone']].filter(([k]) => sum[k]).map(([k, key]) => t(key, { n: sum[k] })).join(' · ');
+  const row = (c, k) => `
+        <div class="su-row">
+          <span class="su-av" style="background:${coverBg(c)}">${esc(initialsOf(c.title))}</span>
+          <span class="su-name"><b>${esc(c.title)}</b>${c.count ? `<small>${t(countKey({ kind: k }), { n: c.count })}</small>` : ''}</span>
+          <button class="m-kindbtn" data-su-kind="${esc(c.id)}" aria-haspopup="dialog" ${su.busy ? 'disabled' : ''}><span>${t(k === 'none' ? 'm.su.choose' : 'm.kind.' + k)}</span>${icons.chev()}</button>
+          ${k === 'none' ? '' : `<button class="m-icon-btn lib-hide" data-su-hide="${esc(c.id)}" title="${t('m.lib.hide')}" aria-label="${t('m.lib.hide')}" ${su.busy ? 'disabled' : ''}>${icons.eyeoff()}</button>`}
+        </div>`;
+  const sections = SETUP_ORDER.map((k) => {
+    const items = list.filter((c) => picks[c.id] === k).sort((x, y) => x.title.localeCompare(y.title));
+    if (!items.length) return '';
+    const open = k !== 'none' || su.showNone;
+    return `
+      <section class="su-sec${k === 'none' ? ' is-none' : ''}">
+        <div class="su-sec-head">
+          <i class="ks-ic" style="--h:${KIND_HUE[k]}">${icons[KIND_ICON[k]]()}</i>
+          <span class="su-sec-tx"><b>${t(k === 'none' ? 'm.su.noneT' : 'm.kind.' + k)}</b><small>${t(k === 'none' ? 'm.su.noneD' : 'm.kd.' + k)}</small></span>
+          <span class="lib-n">${items.length}</span>
+        </div>
+        ${k === 'none' ? `<button class="m-link" id="su-none-toggle">${t(su.showNone ? 'm.su.noneHide' : 'm.su.noneShow', { n: items.length })}</button>` : ''}
+        ${open ? `<div class="su-list">${items.map((c) => row(c, k)).join('')}</div>` : ''}
+      </section>`;
+  }).join('');
+  return `
+      <h1 class="m-title">${t('m.su.libT')}</h1>
+      <p class="su-sub">${t('m.su.libD')}</p>
+      ${list.length ? `<div class="su-sum">${sumText}</div>` : `<div class="m-box"><p class="m-muted" style="margin:0">${t('m.su.empty')}</p></div>`}
+      ${checking ? `<p class="su-check"><span class="m-spin"></span>${t('m.su.checking', { n: checking })}</p>` : ''}
+      ${sections}
+      <div class="su-bar">
+        <button id="su-ok" class="m-btn" ${su.busy ? 'disabled' : ''}>${su.busy ? `<span class="m-spin"></span>${t('m.su.saving')}` : shown ? t(shown === 1 ? 'm.su.confirm1' : 'm.su.confirm', { n: shown }) : t('m.ob.next')}</button>
+        ${list.length ? `<button id="su-later" class="m-link" ${su.busy ? 'disabled' : ''}>${t('m.su.later')}</button>` : ''}
+      </div>`;
+}
+
+function setupPrefsHtml() {
+  const sw = (id, on) => `<button class="m-switch ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${on ? 'true' : 'false'}"></button>`;
+  const seg = (attr, cur, opts) => `<div class="m-seg m-seg-inline" role="group">${opts.map(([k, l]) => `<button class="${cur === k ? 'active' : ''}" data-${attr}="${k}">${l}</button>`).join('')}</div>`;
+  return `
+      <h1 class="m-title">${t('m.su.prefT')}</h1>
+      <p class="su-sub">${t('m.su.prefD')}</p>
+      <div class="su-body">
+        <div class="m-sec-label">${t('m.su.dataT')}</div>
+        <div class="m-group">
+          ${settingRow(t('m.su.wifiPlay'), t('m.settings.wifiOnlyHint'), sw('su-wifi', !!state.settings.wifiOnly))}
+          ${dlSupported() ? settingRow(t('m.dl.wifiOnly'), t('m.su.wifiDlHint'), sw('su-dlwifi', dlWifiOnly())) : ''}
+          ${settingRow(t('m.su.covers'), t('m.su.coversHint'), seg('su-cover', getCoverMode(), [['wifi', t('m.covers.wifi')], ['off', t('m.covers.off')]]))}
+        </div>
+        <div class="m-sec-label">${t('m.settings.general')}</div>
+        <div class="m-group">
+          ${settingRow(t('m.settings.lang'), '', seg('su-lang', state.lang, [['pt', 'PT'], ['en', 'EN'], ['es', 'ES']]))}
+          ${settingRow(t('m.settings.theme'), '', seg('su-theme', getTheme(), [['light', t('m.theme.light')], ['dark', t('m.theme.dark')], ['system', t('m.theme.system')]]))}
+        </div>
+      </div>
+      <div class="su-bar">
+        <button id="su-done" class="m-btn">${t('m.su.done')}</button>
+        <button id="su-back" class="m-link">${t('m.ob.back')}</button>
+      </div>`;
+}
+
+function renderSetup() {
+  const su = state.setup;
+  const y = su._drawn === su.step ? window.scrollY : 0;
+  su._drawn = su.step;
+  const n = su.step === 'intro' ? 1 : su.step === 'library' ? 2 : 3;
+  const steps = `<div class="m-steps">${[1, 2, 3].map((i) => `<div class="m-step ${n >= i ? 'active' : ''}"></div>`).join('')}</div>`;
+  if (su.step === 'intro') {
+    root.innerHTML = `
+    <div class="m-app no-tabs m-page m-login">
+      ${heroBlock()}
       <div class="m-login-card">
-        <h1 class="m-login-title">${n === 0 ? t('m.ob.1.t') : t('m.ob.' + (n + 1) + '.t')}</h1>
-        <div class="m-stack">${body}
-          <button id="ob-next" class="m-btn">${t(last ? 'm.ob.start' : 'm.ob.next')}</button>
-          ${n > 0 ? `<button id="ob-back" class="m-link" style="align-self:center">${t('m.ob.back')}</button>` : `<button id="ob-skip" class="m-link" style="align-self:center">${t('m.ob.skip')}</button>`}
+        <h1 class="m-login-title">${t('m.ob.how.t')}</h1>
+        <div class="m-stack">${howBlock()}
+          <button id="su-next" class="m-btn">${t('m.ob.next')}</button>
+          <button id="su-cancel" class="m-link" style="align-self:center">${t('m.su.notNow')}</button>
         </div>
       </div>
     </div>`;
-  const done = () => { localStorage.setItem('lectern-onboarded', '1'); state.onboard = null; if (!state._fromGuide) state.loginStep = 0; state._fromGuide = false; renderLogin(); };
-  document.getElementById('ob-next').onclick = () => { if (last) done(); else { state.onboard++; renderOnboard(); } };
-  document.getElementById('ob-back')?.addEventListener('click', () => { state.onboard--; renderOnboard(); });
-  document.getElementById('ob-skip')?.addEventListener('click', done);
+  } else {
+    root.innerHTML = `
+    <div class="m-app no-tabs m-page su">
+      ${steps}
+      ${su.step === 'library' ? setupLibraryHtml() : setupPrefsHtml()}
+    </div>
+    ${su.step === 'library' ? kindSheet(state.courses, setupPick) : ''}`;
+  }
+  window.scrollTo(0, y);
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  const each = (sel, fn) => root.querySelectorAll(sel).forEach((el) => { el.onclick = () => fn(el); });
+  const again = () => { if (state.setup === su) renderSetup(); };
+
+  on('su-next', () => { su.step = 'library'; renderSetup(); });
+  on('su-cancel', () => { state.setup = null; state._lastTab = null; render(); });
+
+  // Montar sua biblioteca
+  on('su-none-toggle', () => { su.showNone = !su.showNone; again(); });
+  each('[data-su-kind]', (el) => { state.kindPick = el.dataset.suKind; again(); });
+  each('[data-su-hide]', (el) => { su.touched[el.dataset.suHide] = 'none'; again(); });
+  each('[data-ks-close]', () => { state.kindPick = null; again(); });
+  each('[data-ks-pick]', (el) => { if (state.kindPick) su.touched[state.kindPick] = el.dataset.ksPick; state.kindPick = null; again(); });
+  on('su-later', () => { su.step = 'prefs'; renderSetup(); });
+  on('su-ok', async () => {
+    const todo = setupList().map((c) => [c, setupPick(c)]).filter(([c, k]) => k !== selKind(c));
+    su.busy = true; renderSetup();
+    for (const [c, k] of todo) { try { await api.setKind(c.id, k); } catch (err) { console.warn('setKind failed:', c.id, err); } }
+    if (todo.length) { try { state.courses = await api.listCourses(); } catch {} state._newsHome = false; }
+    su.busy = false; su.touched = {};
+    if (state.setup === su) { su.step = 'prefs'; renderSetup(); }
+  });
+
+  // Preferências (as mesmas configurações da tela Conta)
+  on('su-wifi', async () => { state.settings = await api.setSettings({ wifiOnly: !state.settings.wifiOnly }); again(); });
+  on('su-dlwifi', () => { dlSetWifiOnly(!dlWifiOnly()); again(); });
+  each('[data-su-cover]', (el) => { setCoverMode(el.dataset.suCover); again(); });
+  each('[data-su-lang]', async (el) => { state.lang = el.dataset.suLang; try { state.settings = await api.setSettings({ lang: state.lang }); } catch {} again(); });
+  each('[data-su-theme]', (el) => { localStorage.setItem('lectern-theme', el.dataset.suTheme); applyTheme(); again(); });
+  on('su-back', () => { su.step = 'library'; renderSetup(); });
+  on('su-done', finishSetup);
+}
+
+// Dicas do Início: uma por vez, cada uma some para sempre no "Entendi". Só aparece a que faz sentido agora
+// (sem vídeo não há "continuar"; sem canal de notícias/fotos/áudio não há Explorar).
+const TIPS = ['continue', 'explore', 'libraries'];
+const TIP_TARGET = { continue: '.hh-play', explore: '.m-tab[data-tab="news"]', libraries: '.m-tab[data-tab="libraries"]' };
+const TIP_ICON = { continue: 'play', explore: 'news', libraries: 'libraries' };
+const pendingTips = () => (localStorage.getItem('lectern-tips') || '').split(',').filter((x) => TIPS.includes(x));
+function curTip() {
+  if (state.tab !== 'home' || state.homeQuery || state.homeSearchOpen) return null;
+  const fits = { continue: () => shownVideos().length > 0, explore: () => exploreSegs().length > 0, libraries: () => true };
+  return pendingTips().find((id) => fits[id]()) || null;
+}
+function tipHtml() {
+  const id = curTip();
+  if (!id) return '';
+  return `<aside class="tip" data-tip="${id}" role="status"><i class="tip-ic">${icons[TIP_ICON[id]](20)}</i><div class="tip-tx"><b>${t('m.tip.' + id + '.t')}</b><span>${t('m.tip.' + id + '.d')}</span></div><button id="tip-ok" class="m-btn sm">${t('m.tip.ok')}</button></aside>`;
+}
+function bindTip() {
+  const el = root.querySelector('.tip');
+  if (!el) return;
+  const id = el.dataset.tip;
+  root.querySelector(TIP_TARGET[id])?.classList.add('tip-target');
+  document.getElementById('tip-ok').onclick = () => {
+    localStorage.setItem('lectern-tips', pendingTips().filter((x) => x !== id).join(','));
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+  };
 }
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
@@ -253,8 +480,42 @@ function accSummaryText() {
   return [t('m.account.sumProgress'), s.tmdb && 'TMDB', s.telegramKeys && 'API ID/Hash', s.phone && t('m.account.sumPhone')].filter(Boolean).join(', ');
 }
 
+// Login da TV: um QR só. O celular lê (Conta > Conectar uma TV, ou o próprio Telegram) e a TV entra sozinha.
+function renderTvQr() {
+  const q = state.tvQr;
+  const err = state.tvQrErr ? t('m.tv.qrErr', { msg: state.tvQrErr }) : state.loginErr;
+  state._lfKey = null;
+  root.innerHTML = `
+    <div class="m-app no-tabs tvq">
+      <div class="tvq-left">
+        <div class="tvq-brand"><div class="m-login-mark">${icons.play(26)}</div>Lectern</div>
+        <h1>${t('m.tv.qrT')}</h1>
+        <ol class="tvq-steps"><li>${t('m.tv.qr1')}</li><li>${t('m.tv.qr2')}</li><li>${t('m.tv.qr3')}</li></ol>
+        <p class="tvq-alt">${t('m.tv.qrTg')}</p>
+        ${err ? `<div class="m-err" role="alert">${esc(err)}</div>` : ''}
+        <div class="tvq-actions">
+          ${state.tvQrErr ? `<button id="tvq-retry" class="m-btn">${t('m.tv.qrRetry')}</button>` : ''}
+          <button id="tvq-phone" class="m-btn secondary">${t('m.tv.qrPhone')}</button>
+        </div>
+      </div>
+      <div class="tvq-right">
+        <div class="tvq-qr">${q ? qrSvg(buildLoginUrl(q.token)) : state.tvQrErr ? '' : '<div class="m-spinner"></div>'}</div>
+        ${q && q.code ? `<div class="tvq-code"><small>${t('m.tv.qrCode')}</small><b>${q.code}</b></div>` : `<p class="tvq-note">${t(state.sync && state.sync.email ? 'm.tv.qrWait' : 'm.tv.qrNoAcc')}</p>`}
+      </div>
+    </div>`;
+  window.scrollTo(0, 0);
+  document.getElementById('tvq-retry')?.addEventListener('click', () => { state.loginErr = ''; startTgLogin(); });
+  document.getElementById('tvq-phone').onclick = async () => {
+    await api.qrLoginStop();
+    state.loginVia = 'phone'; state.loginErr = ''; state.loginKind = 'phone';
+    renderLogin();
+    api.login();
+  };
+}
+
 function renderLogin() {
   const step = state.loginStep;
+  if (TV && step === 2 && state.loginVia === 'qr') return renderTvQr();
   const up = step === 0 && state.loginMode === 'up';
   // redesenhar a tela (erro, "conectando") não pode apagar o que a pessoa já digitou
   const formKey = step === 0 ? '0' : step + ':' + state.loginKind;
@@ -290,6 +551,11 @@ function renderLogin() {
             <button id="l-guide" class="m-link" style="align-self:flex-start">${t('m.ob.guide')}</button>
           ` : state.loginKind === 'phone' ? `
             <div class="m-phone"><input id="l-cc" class="m-input" type="tel" inputmode="tel" aria-label="${t('m.login.cc')}" value="${esc(localStorage.getItem('lectern-cc') || '+55')}"><input id="l-val" class="m-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="${t('m.login.phonePh')}" value="${esc(localStorage.getItem('lectern-phone') || '')}"></div>
+            <div class="m-why">
+              <b>${t('m.login.whyT')}</b>
+              <p>${t('m.login.why1')}</p>
+              <ul class="m-checks"><li>${t('m.login.whyYes')}</li><li class="no">${t('m.login.whyNo1')}</li><li class="no">${t('m.login.whyNo2')}</li></ul>
+            </div>
           ` : state.loginKind === 'code' ? `
             <input id="l-val" class="m-input" inputmode="numeric" autocomplete="one-time-code" placeholder="${t('m.login.codePh')}">
           ` : `
@@ -300,6 +566,7 @@ function renderLogin() {
           <button id="l-btn" class="m-btn" ${state.loginBusy ? 'disabled' : ''}>
             ${state.loginBusy ? `<span class="m-spin"></span>${t('m.login.connecting')}` : up ? t('m.account.create') : step === 0 ? t('m.account.signIn') : t('m.login.next')}
           </button>
+          ${TV && step === 2 && state.loginKind === 'phone' && api.qrLoginStart ? `<button id="l-qr" class="m-btn secondary" ${state.loginBusy ? 'disabled' : ''}>${t('m.tv.qrBack')}</button>` : ''}
           ${step === 0 ? `
             <button id="l-mode" class="m-btn secondary" ${state.loginBusy ? 'disabled' : ''}>${up ? t('m.login.haveAccount') : t('m.account.create')}</button>
             <button id="l-skip" class="m-link" style="align-self:center">${t('m.login.skip')}</button>
@@ -318,10 +585,7 @@ function renderLogin() {
     const st = await api.state();
     if (st.hasCredentials) {
       await api.init();
-      state.loginStep = 2;
-      state.loginKind = 'phone';
-      renderLogin();
-      api.login();
+      startTgLogin();
     } else {
       state.loginStep = 1;
       renderLogin();
@@ -347,9 +611,10 @@ function renderLogin() {
     }
   };
 
-  if (step >= 2) document.getElementById('l-val')?.focus();
+  if (step >= 2 && !TV) document.getElementById('l-val')?.focus();
+  document.getElementById('l-qr')?.addEventListener('click', () => { state.loginErr = ''; startTgLogin(); });
   if (step >= 2 && state.loginKind === 'phone') hydratePhone();
-  document.getElementById('l-guide')?.addEventListener('click', () => { state._fromGuide = true; state.onboard = 2; renderOnboard(); });
+  document.getElementById('l-guide')?.addEventListener('click', () => { state.onboard = 'keys'; renderOnboard(); });
   document.getElementById('l-skip')?.addEventListener('click', () => { state.loginStep = 1; state.loginErr = ''; renderLogin(); });
   document.getElementById('l-mode')?.addEventListener('click', () => { state.loginMode = up ? 'in' : 'up'; state.loginErr = ''; state.loginMsg = ''; renderLogin(); });
   document.getElementById('l-forgot')?.addEventListener('click', async () => {
@@ -371,10 +636,7 @@ function renderLogin() {
       if (!id || !hash) { state.loginErr = 'API ID / Hash'; return renderLogin(); }
       await api.saveCredentials(id, hash);
       await api.init();
-      state.loginStep = 2;
-      state.loginKind = 'phone';
-      renderLogin();
-      api.login();
+      startTgLogin();
       return;
     }
     let val = document.getElementById('l-val').value.trim();
@@ -399,7 +661,8 @@ function renderLogin() {
 }
 
 function renderTabs() {
-  const items = [
+  // Na TV, o primeiro corte tem só Início, Vídeos, Buscar e Conta.
+  const items = TV ? [['home', icons.home(), t('m.nav.home')], ['courses', icons.video(), t('m.nav.courses')], ['search', icons.search(), t('m.tv.search')], ['account', icons.account(), t('m.nav.account')]] : [
     ['home', icons.home(), t('m.nav.home')],
     ['courses', icons.video(), t('m.nav.courses')],
     ['reading', icons.reading(), t('m.nav.reading')],
@@ -453,9 +716,57 @@ function initialsOf(title) {
   const w = String(title || '?').replace(/^[#\d.\s\-_|]+/, '').split(/\s+/).filter(Boolean);
   return (((w[0] || '?')[0] || '?') + ((w[1] || '')[0] || '')).toUpperCase();
 }
-function coverInner(c) {
-  return `<div class="m-cover-fallback" style="background:${coverBg(c)}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, true)}" alt="" data-cover="1">`;
+// Na TV (1 GB de memória) as capas dos cartões usam a foto pequena do canal e só carregam quando aparecem.
+const TV_IMG = TV ? ' loading="lazy" decoding="async"' : '';
+function coverInner(c, big = true) {
+  return `<div class="m-cover-fallback" style="background:${coverBg(c)}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, big)}" alt="" data-cover="1"${TV_IMG}>`;
 }
+
+// ---- Prateleiras ----
+// Celular e tablet: todos os cartões e rolagem nativa, como sempre. TV: só os primeiros cartões entram no DOM, num
+// trilho que desliza por `transform` (tv.js); os outros entram quando o foco chega perto, e as prateleiras de
+// baixo só são montadas quando o foco se aproxima. `grid`: a grade de Vídeos filtrada, que cresce do mesmo jeito.
+const TV_FIRST = 8, TV_STEP = 8, TV_GRID_FIRST = 36, TV_GRID_STEP = 24, TV_SHELVES_FIRST = 3;
+let tvShelves = [];
+const tvShelfCount = {}; // aba#índice → cartões já montados (um redesenho não encolhe a prateleira nem perde o foco)
+function shelf(items, fn, grid) {
+  if (!TV) return `<div class="${grid ? 'sv-grid' : 'm-carousel'}">${items.map(fn).join('')}</div>`;
+  const i = tvShelves.push({ items, fn }) - 1;
+  const had = tvShelfCount[state.tab + '#' + i];
+  const n = Math.min(items.length, had || (grid ? TV_GRID_FIRST : i < TV_SHELVES_FIRST ? TV_FIRST : 0));
+  const cards = items.slice(0, n).map(fn).join('');
+  return grid ? `<div class="sv-grid" data-tv-shelf="${i}">${cards}</div>` : `<div class="m-carousel" data-tv-shelf="${i}"><div class="tv-track">${cards}</div></div>`;
+}
+const tvShelfBox = (sh) => sh.querySelector('.tv-track') || sh;
+function tvShelfGrow(sh, upTo) {
+  const sdef = tvShelves[Number(sh.dataset.tvShelf)];
+  if (!sdef) return;
+  const box = tvShelfBox(sh), have = box.children.length, n = Math.min(sdef.items.length, upTo);
+  if (n <= have) return;
+  box.insertAdjacentHTML('beforeend', sdef.items.slice(have, n).map(sdef.fn).join(''));
+  for (let i = have; i < n; i++) bindOpenCourse(box.children[i]);
+  tvShelfCount[state.tab + '#' + sh.dataset.tvShelf] = n;
+}
+// Chamado pelo tv.js a cada mudança de foco (sem redesenhar a tela).
+function tvOnFocus(el) {
+  const sh = el.closest('[data-tv-shelf]');
+  if (!sh) return;
+  const box = tvShelfBox(sh), grid = box === sh, cards = box.children;
+  const pos = Array.prototype.indexOf.call(cards, el.closest('[data-tv-shelf] > *, .tv-track > *'));
+  if (pos >= cards.length - (grid ? 12 : 3)) tvShelfGrow(sh, cards.length + (grid ? TV_GRID_STEP : TV_STEP));
+  const idx = Number(sh.dataset.tvShelf);
+  for (const k of [idx + 1, idx + 2]) { const nx = root.querySelector(`[data-tv-shelf="${k}"]`); if (nx && !tvShelfBox(nx).children.length) tvShelfGrow(nx, TV_FIRST); }
+  // capas longe do foco soltam a imagem (memória); perto dele, voltam
+  const far = grid ? 60 : 12;
+  for (let i = 0; i < cards.length; i++) {
+    const img = cards[i].querySelector('img[data-cover]');
+    if (!img) continue;
+    const src = img.getAttribute('src');
+    if (Math.abs(i - pos) > far) { if (src) { img.dataset.src = src; img.removeAttribute('src'); } }
+    else if (!src && img.dataset.src) img.setAttribute('src', img.dataset.src);
+  }
+}
+let bindOpenCourse = () => {};
 // Palavra certa por tipo de canal: série/anime = episódio, vídeo = vídeo, o resto = aula.
 const unitSuffix = (c) => (c && (c.kind === 'series' || c.kind === 'anime') ? '.ep' : c && c.kind === 'video' ? '.vid' : '');
 const tk = (c, key, vars) => { const k = key + unitSuffix(c); const r = t(k, vars); return r === k ? t(key, vars) : r; };
@@ -514,7 +825,7 @@ function cardHtml(c, cls) {
   return `
     <div class="m-car-item" data-open-course="${esc(c.id)}">
       <div class="m-car-cover">
-        ${coverInner(c)}
+        ${coverInner(c, !TV)}
         ${favBtn('c:' + c.id)}
         <div class="m-car-cap"><div class="m-car-name">${esc(c.title)}</div><div class="m-car-meta">${metaOf(c, pct)}</div></div>
         ${started ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${Math.max(pct, 4)}%"></div></div>` : ''}
@@ -530,7 +841,7 @@ function channelStatus(c) {
 }
 
 function renderHome() {
-  const courses = shownCourses();
+  const courses = TV ? shownVideos() : shownCourses(); // na TV a leitura fica de fora
   const videos = shownVideos();
   const lastCourse = state.last ? videos.find((c) => c.id === state.last.courseId) || videos[0] : videos[0];
   const lastPct = lastCourse ? coursePct(lastCourse.id) : 0;
@@ -545,7 +856,7 @@ function renderHome() {
   const firstName = String((state.me && state.me.name) || '').trim().split(/\s+/)[0];
   const streakText = state.streak === 1 ? t('m.home.streakOne') : t('m.home.streak', { n: state.streak });
   const q = (state.homeQuery || '').trim().toLowerCase();
-  const kinds = kindsPresent();
+  const kinds = TV ? videoKindsPresent() : kindsPresent();
   const top = `
       <div class="m-topbar">
         <span class="m-mark${state._markShown ? '' : ' draw'}" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><rect class="mk-ring" x="8" y="8" width="104" height="104" rx="30"/><path class="mk-pg" d="M60 44 C50 38 36 38 26 42 V86 C36 82 50 82 60 88 Z"/><path class="mk-pg r" d="M60 44 C70 38 84 38 94 42 V86 C84 82 70 82 60 88 Z"/><path class="mk-play" d="M72 52 L88 61 L72 70 Z"/></svg></span>
@@ -589,11 +900,11 @@ function renderHome() {
   return `
     ${heroHtml}
     <div class="m-page${lastCourse ? ' after-hh' : ''}">${lastCourse ? '' : top}
-      ${updateCardHtml()}
+      ${TV ? '' : updateCardHtml()}
 
       ${(() => {
         if (!more.length) return '';
-        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div><div class="m-carousel">${more.map((c) => cardHtml(c)).join('')}</div>`;
+        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div>${shelf(more, (c) => cardHtml(c))}`;
       })()}
 
       ${(() => {
@@ -608,11 +919,11 @@ function renderHome() {
         if (!favs.length) return '';
         return `
           <div class="m-sec-head"><h3 class="m-sec-title">${t('m.courses.favs')}</h3></div>
-          <div class="m-carousel">${favs.slice(0, 10).map((c) => cardHtml(c)).join('')}</div>`;
+          ${shelf(TV ? favs : favs.slice(0, 10), (c) => cardHtml(c))}`;
       })()}
 
       ${(() => {
-        const top = newsTop(state.courses, 3);
+        const top = TV ? [] : newsTop(state.courses, 3);
         if (!top.length) return '';
         const nm = new Map(shownNews().map((c) => [c.id, c.title]));
         return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.news.home')}</h3><button class="m-link" id="btn-home-news">${t('m.news.seeAll')}</button></div>
@@ -631,7 +942,7 @@ function renderHome() {
               <h3 class="m-sec-title">${t('m.kind.' + k)}</h3>
               <button class="m-link" data-see-kind="${k}">${t('m.home.seeAll')}</button>
             </div>
-            <div class="m-carousel">${items.slice(0, 8).map((c) => cardHtml(c)).join('')}</div>`;
+            ${shelf(TV ? items : items.slice(0, 8), (c) => cardHtml(c))}`;
         }).join('');
       })()}
     </div>
@@ -643,7 +954,7 @@ function posterHtml(c) {
   const pct = coursePct(c.id);
   return `
     <div class="sv-poster" data-open-course="${esc(c.id)}">
-      <div class="sv-poster-cover">${coverInner(c)}${favBtn('c:' + c.id)}
+      <div class="sv-poster-cover">${coverInner(c, !TV)}${favBtn('c:' + c.id)}
         ${pct > 0 && pct < 100 ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${Math.max(pct, 4)}%"></div></div>` : ''}
       </div>
       <div class="sv-name">${esc(c.title)}</div>
@@ -656,7 +967,7 @@ function wideHtml(c) {
   return `
     <div class="sv-wide" data-open-course="${esc(c.id)}">
       <div class="sv-wide-cover" style="background:${coverBg(c)}">
-        <img src="${avatarUrl(c.id, true)}" alt="" data-cover="1">
+        <img src="${avatarUrl(c.id, !TV)}" alt="" data-cover="1"${TV_IMG}>
         <span class="sv-wide-play">${icons.play(16)}</span>
         <div class="m-prog-bar"><div class="m-prog-fill" style="width:${Math.max(pct, 4)}%"></div></div>
       </div>
@@ -667,7 +978,7 @@ function wideHtml(c) {
 function svRow(title, items, fn, kind) {
   if (!items.length) return '';
   return `<section class="sv-row"><div class="m-sec-head"><h2 class="m-sec-title">${title}</h2>${kind ? `<button class="m-link" data-kind-filter="${kind}">${t('m.home.seeAll')}</button>` : ''}</div>
-    <div class="m-carousel">${items.map(fn).join('')}</div></section>`;
+    ${shelf(items, fn)}</section>`;
 }
 function renderCourses() {
   const q = state.coursesQuery.toLowerCase();
@@ -704,7 +1015,7 @@ function renderCourses() {
       </section>
       <div class="sv-rows">
         ${svRow(t('m.sv.continue'), started, wideHtml)}
-        ${videoKindsPresent().map((k) => svRow(t('m.kind.' + k), vids.filter((c) => kindOf(c) === k).slice(0, 20), posterHtml, k)).join('')}
+        ${videoKindsPresent().map((k) => svRow(t('m.kind.' + k), TV ? vids.filter((c) => kindOf(c) === k) : vids.filter((c) => kindOf(c) === k).slice(0, 20), posterHtml, k)).join('')}
         ${svRow(t('m.courses.favs'), favs, posterHtml)}
         ${svRow(t('m.sv.done'), done, posterHtml)}
       </div>
@@ -728,8 +1039,31 @@ function renderCourses() {
       <div class="m-seg" role="group">
         ${['all', 'inProgress', 'done', 'favs'].map((f) => `<button class="${state.coursesFilter === f ? 'active' : ''}" data-c-filter="${f}">${t('m.courses.' + f)}</button>`).join('')}
       </div>
-      <div class="sv-grid">${list.map(posterHtml).join('')}</div>
+      ${shelf(list, posterHtml, true)}
       ${list.length ? '' : `<p class="m-muted" style="margin-top:20px">${t('m.courses.empty')}</p>`}
+    </div>`;
+}
+
+// ---- Busca do modo TV: teclado sempre na tela (o do webOS cobre a página) e os resultados ao lado ----
+const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const tvKb = () => (state.tvKb ||= { value: '', layout: 'grid' });
+function tvSearchKey(key) { oskPress(tvKb(), key); render(); }
+function renderTvSearch() {
+  const raw = tvKb().value;
+  const q = plain(raw).trim();
+  const vids = shownVideos();
+  const found = q ? vids.filter((c) => plain(c.title).includes(q)).slice(0, 40) : vids.filter((c) => courseStarted(c.id)).concat(vids.filter((c) => !courseStarted(c.id))).slice(0, 12);
+  return `
+    <div class="m-page tvs">
+      <div class="tvs-left">
+        <h1 class="m-title">${t('m.tv.search')}</h1>
+        <div class="tvk-field">${raw ? `<span>${esc(raw)}</span>` : `<span class="tvk-ph">${t('m.tv.searchPh')}</span>`}<i class="tvk-caret"></i></div>
+        ${oskKeysHtml(tvKb(), t)}
+      </div>
+      <div class="tvs-right">
+        <h2>${q ? t(found.length === 1 ? 'm.tv.result1' : 'm.tv.results', { n: found.length }) : t('m.tv.suggest')}</h2>
+        ${found.length ? `<div class="sv-grid">${found.map(posterHtml).join('')}</div>` : `<p class="m-muted">${t('m.home.noResults')}</p>`}
+      </div>
     </div>`;
 }
 
@@ -811,10 +1145,10 @@ function hydrateReadingCovers() {
 // Painel para escolher o tipo do canal (no lugar do seletor do sistema).
 const KIND_ICON = { course: 'courses', movie: 'film', series: 'tv', anime: 'spark', video: 'video', sports: 'trophy', comic: 'reading', book: 'book', news: 'news', deals: 'tag', recipes: 'chef', jobs: 'briefcase', photos: 'image', audio: 'headphones', none: 'eyeoff' };
 const KIND_HUE = { course: 214, movie: 340, series: 262, anime: 300, video: 200, sports: 140, comic: 32, book: 24, news: 188, deals: 48, recipes: 18, jobs: 230, photos: 168, audio: 280, none: 220 };
-function kindSheet(all) {
+function kindSheet(all, curOf = selKind) {
   const c = state.kindPick && all.find((x) => x.id === state.kindPick);
   if (!c) return '';
-  const cur = selKind(c);
+  const cur = curOf(c);
   const opts = [...(c.hasIndex ? ['course'] : []), 'movie', 'series', 'anime', 'video', 'sports', 'comic', 'book', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio', 'none'];
   return `<div class="ks" role="presentation"><div class="ks-back" data-ks-close></div>
     <div class="ks-panel" role="dialog" aria-modal="true" aria-label="${esc(t('m.kind.pick'))}">
@@ -983,6 +1317,13 @@ function renderAccount() {
         <div class="acc-foot"><button id="btn-logout-tg" class="m-btn danger sm">${t('m.settings.logoutTg')}</button></div>
       </div>
 
+      ${!TV && api.acceptLoginToken ? `
+      <div class="m-sec-label">${t('m.tv.pairT')}</div>
+      <div class="m-group">
+        ${settingRow(t('m.tv.pairRow'), t('m.tv.pairHint'), `<button id="btn-tv-pair" class="m-btn secondary sm">${t('m.tv.connect')}</button>`)}
+        <div id="tv-list">${tvListHtml()}</div>
+      </div>` : ''}
+
       <div class="m-sec-label">${t('m.account.syncTitle')}</div>
       <div class="${loggedSync ? 'm-group acc-group' : 'm-box'}">
         ${loggedSync ? `
@@ -990,11 +1331,11 @@ function renderAccount() {
           <div id="sync-msg" class="acc-msg">${state.sync.error ? `<span class="m-err">${esc(t('m.account.syncErr', { msg: state.sync.error }))}</span>` : ''}</div>
           ${settingRow(t('m.account.summary').replace(/:\s*$/, ''), esc(accSummaryText()), '')}
           ${state.sync.verified ? settingRow(t('m.account.verified'), '', '') : settingRow(t('m.account.unverified'), '', `<button id="btn-verify" class="m-btn secondary sm">${t('m.account.verifySend')}</button>`)}
-          ${settingRow(t('m.account.phoneLabel'), t('m.account.phoneHelp'), '')}
+          ${TV ? '' : `${settingRow(t('m.account.phoneLabel'), t('m.account.phoneHelp'), '')}
           <div class="acc-inline"><input id="acc-phone" class="m-input" type="tel" inputmode="tel" autocomplete="tel" placeholder="+5511999999999"><button id="btn-save-phone" class="m-btn secondary sm">${t('m.account.phoneSave')}</button><button id="btn-forget-phone" class="m-link">${t('m.account.forgetPhone')}</button></div>
           ${settingRow(t('m.account.changePass'), '', '')}
-          <div class="acc-inline"><input id="acc-newpass" class="m-input" type="password" autocomplete="new-password" placeholder="${t('m.account.newPass')}"><button id="btn-change-pass" class="m-btn secondary sm">${t('m.account.changePassBtn')}</button></div>
-          <div class="acc-foot"><button id="btn-sync-out" class="m-btn danger sm">${t('m.account.signOut')}</button><button id="btn-delete-account" class="m-link danger">${t('m.account.deleteAccount')}</button></div>
+          <div class="acc-inline"><input id="acc-newpass" class="m-input" type="password" autocomplete="new-password" placeholder="${t('m.account.newPass')}"><button id="btn-change-pass" class="m-btn secondary sm">${t('m.account.changePassBtn')}</button></div>`}
+          <div class="acc-foot"><button id="btn-sync-out" class="m-btn danger sm">${t('m.account.signOut')}</button>${TV ? '' : `<button id="btn-delete-account" class="m-link danger">${t('m.account.deleteAccount')}</button>`}</div>
         ` : `
           ${state.syncExpired ? `<p class="m-err" style="margin:0 0 12px">${t('m.account.expired')}</p>` : ''}
           <p class="m-muted" style="margin:0 0 12px">${t('m.account.syncOff')}</p>
@@ -1029,9 +1370,12 @@ function renderAccount() {
           <div class="m-seg m-seg-inline" role="group">
             ${[['light', 'm.theme.light'], ['dark', 'm.theme.dark'], ['system', 'm.theme.system']].map(([k, l]) => `<button class="${getTheme() === k ? 'active' : ''}" data-theme-opt="${k}">${t(l)}</button>`).join('')}
           </div>`)}
+        ${TV ? settingRow(t('m.tv.exit'), t('m.tv.exitHint'), `<button id="btn-tv-exit" class="m-btn secondary sm">${t('m.tv.exitBtn')}</button>`) : `
         ${settingRow(t('m.settings.includeGroups'), t('m.settings.includeGroupsHint'), sw('includeGroups', state.settings.includeGroups))}
+        ${settingRow(t('m.su.redo'), t('m.su.redoHint'), `<button id="btn-redo-intro" class="m-btn secondary sm">${t('m.su.redoBtn')}</button>`)}`}
       </div>
 
+      ${TV ? '' : `
       <div class="m-sec-label">${t('m.tmdb.title')}</div>
       <div class="m-group">
         ${settingRow('', `${t('m.tmdb.hint')} ${state.hasTmdb ? t('m.tmdb.on') : ''}`, '')}
@@ -1050,9 +1394,107 @@ function renderAccount() {
       <div class="m-sec-label">${t('m.update.btn')}</div>
       <div class="m-group">
         ${state.update ? `<div class="acc-pad">${updateCardHtml()}</div>` : settingRow(`Lectern Mobile · ${t('m.update.ver', { v: esc(currentVersion().name) })}`, `<span id="upd-msg">${esc(state.updMsg || '')}</span>`, `<button id="btn-upd-check" class="m-btn secondary sm">${t('m.update.check')}</button>`)}
-      </div>
+      </div>`}
     </div>
   `;
+}
+
+// ---- Conectar uma TV (celular): lê o QR que a TV mostra, ou recebe o código de 4 números, e aprova o login nela ----
+const tvSaved = () => { try { return JSON.parse(localStorage.getItem('lectern-tvs') || '[]'); } catch { return []; } };
+function tvListHtml() {
+  return (state.tvSessions || []).map((s) => `<div class="tv-dev"><i class="ks-ic" style="--h:262">${icons.tv()}</i><span><b>${esc(s.device || 'TV')}</b><small>${esc([s.app, s.where].filter(Boolean).join(' · '))}</small></span><button class="m-link danger" data-tv-end="${esc(s.hash)}">${t('m.tv.disconnect')}</button></div>`).join('');
+}
+async function tvListLoad() {
+  if (!api.listSessions) return;
+  try {
+    const saved = tvSaved();
+    state.tvSessions = (await api.listSessions()).filter((s) => !s.current && (saved.includes(s.hash) || /Lectern TV/i.test(s.device)));
+  } catch { return; }
+  const el = document.getElementById('tv-list');
+  if (el) { el.innerHTML = tvListHtml(); bindTvList(); }
+}
+function bindTvList() {
+  document.querySelectorAll('[data-tv-end]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(t('m.tv.disconnectAsk'))) return;
+      try { await api.endSession(b.dataset.tvEnd); } catch (e) { alert((e && (e.errorMessage || e.message)) || e); }
+      tvListLoad();
+    };
+  });
+}
+function openTvPair() {
+  const canScan = 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  let stream = null, timer = null, busy = false;
+  const stopCam = () => { clearInterval(timer); timer = null; if (stream) stream.getTracks().forEach((tr) => tr.stop()); stream = null; };
+  const sheet = openSheet('<div id="tvp" class="m-stack"></div>', (el) => { el._onClose = stopCam; });
+  const box = sheet.querySelector('#tvp');
+  const head = `<div class="m-sheet-head"><div><h3>${t('m.tv.pairT')}</h3><small>${t('m.tv.pairSub')}</small></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>`;
+  const paint = (html) => { box.innerHTML = head + html; box.querySelector('[data-sheet-close]').onclick = closeSheet; };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const errText = (e) => { const m = (e && (e.errorMessage || e.message)) || String(e); return /EXPIRED/.test(m) ? t('m.tv.errExpired') : /INVALID|ALREADY/.test(m) ? t('m.tv.errInvalid') : m; };
+  const working = () => paint(`<div class="tvp-ok"><div class="m-spinner"></div><p class="m-muted">${t('m.tv.connecting')}</p></div>`);
+  const done = (s) => {
+    localStorage.setItem('lectern-tvs', JSON.stringify([...new Set([...tvSaved(), s.hash])].slice(-20)));
+    paint(`<div class="tvp-ok"><div class="m-p-end-ck">${icons.check()}</div><h3 style="margin:0">${t('m.tv.done')}</h3><p class="m-muted" style="margin:0">${esc(s.device || '')}${s.device ? ' · ' : ''}${t('m.tv.doneSub')}</p></div><button class="m-btn" id="tvp-close">OK</button>`);
+    box.querySelector('#tvp-close').onclick = closeSheet;
+    state._tvListAt = Date.now();
+    tvListLoad();
+  };
+  // Aprova o token (base64url) que veio do QR.
+  const accept = async (token) => {
+    stopCam(); working();
+    try { done(await api.acceptLoginToken(token)); } catch (e) { form(errText(e)); }
+  };
+  // Código de 4 números: a TV publicou o token na conta Lectern; se ele vencer no caminho, espera o próximo.
+  const byCode = async (code) => {
+    if (!(state.sync && state.sync.email && api.pairFetch)) return form(t('m.tv.errNeedAcc'));
+    stopCam(); working();
+    for (let i = 0; i < 4; i++) {
+      let token = null;
+      try { token = await api.pairFetch(code); } catch (e) { return form(errText(e)); }
+      if (!token) return form(t('m.tv.errCode'));
+      try { return done(await api.acceptLoginToken(token)); } catch (e) { if (i === 3 || !/EXPIRED/.test((e && (e.errorMessage || e.message)) || '')) return form(errText(e)); }
+      await sleep(3000);
+    }
+  };
+  const scan = async () => {
+    const err = box.querySelector('#tvp-err');
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+    catch { err.textContent = t('m.tv.errCam'); return; }
+    const cam = box.querySelector('.tvp-cam');
+    if (!cam) { stopCam(); return; }
+    cam.style.display = ''; box.querySelector('#tvp-scan').style.display = 'none';
+    const v = cam.querySelector('video');
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+    const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+    timer = setInterval(async () => {
+      if (busy || !stream) return;
+      busy = true;
+      try {
+        for (const c of await det.detect(v)) { const tok = readPairToken(c.rawValue); if (tok) { accept(bytesToB64url(tok)); return; } }
+      } catch { /* quadro sem imagem ainda */ } finally { busy = false; }
+    }, 300);
+  };
+  function form(err) {
+    paint(`
+      <p class="m-muted" style="margin:0">${t('m.tv.pairWarn')}</p>
+      ${canScan ? `<button class="m-btn" id="tvp-scan">${t('m.tv.scan')}</button><div class="tvp-cam" style="display:none"><video playsinline muted></video></div>` : `<p class="m-muted" style="margin:0">${t('m.tv.noCam')}</p>`}
+      <div class="tvp-or">${t('m.tv.or')}</div>
+      <input id="tvp-code" class="m-input tvp-code" inputmode="numeric" autocomplete="off" maxlength="64" placeholder="0000">
+      <div class="m-err" id="tvp-err" role="alert">${esc(err || '')}</div>
+      <button class="m-btn secondary" id="tvp-go">${t('m.tv.connect')}</button>`);
+    const scanBtn = box.querySelector('#tvp-scan');
+    if (scanBtn) scanBtn.onclick = scan;
+    const input = box.querySelector('#tvp-code');
+    const go = () => {
+      const code = readPairCode(input.value), tok = code ? null : readPairToken(input.value); // colar o link do QR também vale
+      if (code) byCode(code); else if (tok) accept(bytesToB64url(tok)); else box.querySelector('#tvp-err').textContent = t('m.tv.errBad');
+    };
+    box.querySelector('#tvp-go').onclick = go;
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  }
+  form('');
 }
 
 // Informações tiradas do próprio Telegram (título, legenda, nome do arquivo, vídeo): ano, idioma e qualidade.
@@ -1292,21 +1734,39 @@ function renderCourseDetail() {
   `;
 }
 
+// Fonte do vídeo do player. Hoje é sempre uma URL: o arquivo baixado ('file') ou o streaming do Telegram servido
+// pelo service worker ('sw'). O player só conhece `attach(video)`, que liga a fonte e devolve como desligá-la; uma
+// fonte por Media Source (para TV cujo player nativo busca a URL por fora do service worker) entra aqui depois,
+// como mais um `kind`, sem mexer no resto do player.
+// No modo TV o streaming vai por Media Source ('mse', em tv-mse.js): na LG webOS o <video src> não toca o que vem
+// do service worker, mas fetch() pelo service worker + MSE toca. Celular e tablet continuam no <video src>.
+function playerSource(c, l) {
+  const local = dlUrl(c.id, l.id);
+  const url = local || `${state.base}/v/${encodeURIComponent(c.id)}/${encodeURIComponent(l.id)}`;
+  const direct = (video) => { video.src = url; return () => {}; };
+  if (TV && !local && mseAvailable()) return { kind: 'mse', url, direct, attach: (video, opts) => attachMse(video, url, opts) };
+  return { kind: local ? 'file' : 'sw', url, direct, attach: direct };
+}
+let playerDetach = null;
+const MEDIA_ERR = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
+
 function renderPlayer() {
+  if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
   const l = state.playerLesson;
   const c = state.activeCourse;
   const idx = state.lessons.findIndex((x) => x.id === l.id);
   const next = idx >= 0 && idx + 1 < state.lessons.length ? state.lessons[idx + 1] : null;
   // Baixado: toca o arquivo do aparelho (abre na hora, sem internet); senão, o streaming do Telegram.
-  const src = dlUrl(c.id, l.id) || `${state.base}/v/${encodeURIComponent(c.id)}/${encodeURIComponent(l.id)}`;
+  const source = playerSource(c, l);
 
   root.innerHTML = `
     <div class="m-player">
-      <video id="m-video" src="${src}" poster="${BLANK_POSTER}" playsinline autoplay></video>
+      <video id="m-video" poster="${BLANK_POSTER}" playsinline autoplay></video>
       <div class="m-player-loading first" id="p-loading" role="status" aria-live="polite">
         <div class="m-spinner" aria-hidden="true"></div>
         <div id="p-loading-text">${t('m.player.loading')}</div>
         <button class="m-chip hidden" id="p-retry">${t('m.player.retry')}</button>
+        <small class="p-diag" id="p-diag"></small>
       </div>
       <div class="m-player-ui" id="m-p-ui">
         <div class="m-player-top">
@@ -1345,7 +1805,23 @@ function renderPlayer() {
   const timeEl = document.getElementById('p-time');
   const playBtn = document.getElementById('p-play');
   const saved = state.progress[c.id]?.[l.id];
-  if (saved?.pos && !saved.done) video.currentTime = saved.pos;
+  const startAt = saved?.pos && !saved.done ? saved.pos : 0;
+  // `srcFail`: a fonte por MSE desistiu. Formato que o MSE não lê (MKV, áudio AC3...): tenta o <video src> comum,
+  // que em alguns aparelhos toca; se também falhar, a mensagem diz que é o formato. Rede/MSE: mostra o erro.
+  let srcFail = null;
+  const connect = (at) => {
+    srcFail = null;
+    playerDetach = source.attach(video, {
+      startAt: at,
+      onFail: (e) => {
+        srcFail = e;
+        if (e.kind === 'container' || e.kind === 'codec') { playerDetach = source.direct(video); if (at) video.currentTime = at; video.play().catch(() => {}); }
+        else showError();
+      },
+    });
+  };
+  connect(startAt);
+  if (startAt && source.kind !== 'mse') video.currentTime = startAt;
 
   // Indicador de carregamento: aparece ao abrir, ao buscar (seek) e quando o buffer esvazia.
   const playerEl = document.querySelector('.m-player');
@@ -1353,7 +1829,8 @@ function renderPlayer() {
   const loading = document.getElementById('p-loading');
   const loadingText = document.getElementById('p-loading-text');
   const retryBtn = document.getElementById('p-retry');
-  const showLoading = () => { if (video.readyState < 3 || !maxPos) loadingText.textContent = t('m.player.loading'); retryBtn.classList.add('hidden'); loading.classList.remove('hidden'); playerEl.classList.add('loading'); };
+  const diag = document.getElementById('p-diag');
+  const showLoading = () => { diag.textContent = ''; if (video.readyState < 3 || !maxPos) loadingText.textContent = t('m.player.loading'); retryBtn.classList.add('hidden'); loading.classList.remove('hidden'); playerEl.classList.add('loading'); };
   const hideLoading = () => { loading.classList.add('hidden'); playerEl.classList.remove('loading'); };
   // Mostra o quanto o player já percorreu do arquivo enquanto prepara o vídeo.
   let maxPos = 0;
@@ -1372,12 +1849,26 @@ function renderPlayer() {
   video.addEventListener('canplay', hideLoading);
   video.addEventListener('playing', hideLoading);
   video.addEventListener('seeked', hideLoading);
-  video.addEventListener('error', () => {
-    loadingText.textContent = t('m.player.error');
+  function showError() {
+    // Linha de diagnóstico: o código do erro, se o service worker controla a página (é ele que serve o vídeo)
+    // e o tipo do arquivo. O tipo vem do Telegram e chega um instante depois.
+    const er = video.error || {};
+    const ext = (/\.([a-z0-9]{2,5})$/i.exec(l.fileName || '') || [])[1] || '';
+    const sw = 'serviceWorker' in navigator ? (navigator.serviceWorker.controller ? 'sim' : 'não') : 'sem suporte';
+    const line = (mime) => [`erro ${er.code || '?'}${MEDIA_ERR[er.code] ? ' ' + MEDIA_ERR[er.code] : ''}`, er.message, srcFail && `mse: ${srcFail.kind} ${srcFail.detail}`, `SW: ${sw}`, `fonte: ${source.kind}`, [ext && '.' + ext.toLowerCase(), mime].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+    diag.textContent = line('');
+    if (api.mediaInfo) Promise.resolve(api.mediaInfo(c.id, l.id)).then((mi) => { if (mi && mi.mime && diag.isConnected && diag.textContent) diag.textContent = line(mi.mime); }).catch(() => {});
+    loadingText.textContent = t(srcFail && (srcFail.kind === 'container' || srcFail.kind === 'codec') ? 'm.tv.format' : 'm.player.error');
     retryBtn.classList.remove('hidden');
     loading.classList.remove('hidden');
-  });
-  retryBtn.onclick = (e) => { e.stopPropagation(); showLoading(); video.load(); video.play().catch(() => {}); };
+  }
+  video.addEventListener('error', showError);
+  retryBtn.onclick = (e) => {
+    e.stopPropagation(); showLoading();
+    if (source.kind === 'mse') { const at = video.currentTime || startAt; if (playerDetach) playerDetach(); connect(at); } // MSE: refaz a fonte de onde estava
+    else video.load();
+    video.play().catch(() => {});
+  };
 
   const saveProg = () => {
     if (!video.duration) return;
@@ -1419,6 +1910,25 @@ function renderPlayer() {
   const showUi = () => { ui.classList.remove('hidden'); clearTimeout(hideT); if (!video.paused) hideT = setTimeout(() => ui.classList.add('hidden'), 3000); };
   video.addEventListener('playing', () => { clearTimeout(hideT); hideT = setTimeout(() => ui.classList.add('hidden'), 3000); });
   video.addEventListener('pause', () => { clearTimeout(hideT); ui.classList.remove('hidden'); });
+  // TV: depois de pausar, o navegador da LG (com Media Source) às vezes retoma sozinho ao reencher o buffer.
+  // Pausa vale até alguém chamar play() de propósito; um "play" que não veio de nós é desfeito.
+  if (TV) {
+    // Descanso automático da TV: pede à tela para não apagar enquanto o vídeo toca (Wake Lock; solta ao pausar/fechar).
+    let wl = null;
+    const lockOn = async () => { try { if (!wl && navigator.wakeLock) { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } } catch {} };
+    const lockOff = () => { try { if (wl) wl.release(); } catch {} wl = null; };
+    video.addEventListener('playing', lockOn);
+    video.addEventListener('pause', lockOff);
+    video.addEventListener('ended', lockOff);
+    const vis = () => { if (document.visibilityState === 'visible' && !video.paused) lockOn(); };
+    document.addEventListener('visibilitychange', vis);
+    new MutationObserver(() => { if (!video.isConnected) { lockOff(); document.removeEventListener('visibilitychange', vis); } }).observe(document.body, { childList: true, subtree: true });
+    let wantPaused = false;
+    const realPlay = video.play.bind(video);
+    video.play = (...a) => { wantPaused = false; return realPlay(...a); };
+    video.addEventListener('pause', () => { wantPaused = !video.ended; });
+    video.addEventListener('play', () => { if (wantPaused) video.pause(); });
+  }
   ui.addEventListener('click', (e) => { if (e.target === ui) tapVideo(e); else showUi(); });
   ui.addEventListener('input', showUi);
   const toast = (text) => { const h = document.createElement('div'); h.className = 'p-toast'; h.textContent = text; document.querySelector('.m-player').appendChild(h); setTimeout(() => h.remove(), 1800); };
@@ -1534,6 +2044,7 @@ function renderPlayer() {
   };
   document.getElementById('p-back').onclick = async () => {
     setOrientation(false); // volta ao normal (e ao sensor) ao sair do player
+    if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
     pipSetState(false);
     saveProg();
     clearInterval(timer);
@@ -1542,6 +2053,71 @@ function renderPlayer() {
     state.progress = prog.progress || {};
     render();
   };
+
+  // ---- Controle remoto (modo TV): OK pausa, ◀ ▶ pulam 10 s (segurar acelera), ▼ leva ao próximo, Voltar sai ----
+  if (TV) {
+    const help = document.createElement('div');
+    help.className = 'tvp-help';
+    help.textContent = t(next ? 'm.tv.playerHelpNext' : 'm.tv.playerHelp');
+    ui.appendChild(help);
+    const syncIcon = () => { playBtn.innerHTML = video.paused ? icons.play(28) : icons.pause(28); };
+    video.addEventListener('play', syncIcon);
+    video.addEventListener('pause', syncIcon);
+    const nextBtn = document.getElementById('p-next');
+    let armed = false; // ▼ põe "Próximo" em foco; OK confirma, ▲ desiste
+    const arm = (on) => { armed = !!(on && nextBtn); if (nextBtn) nextBtn.classList.toggle('tv-focus', armed); };
+    // Segurar ◀ ▶: o destino vai sendo somado na tela e o vídeo só pula quando a tecla solta (um pedido só ao Telegram).
+    let target = null, reps = 0, lastPress = 0, commitT = null;
+    const commit = () => {
+      clearTimeout(commitT); commitT = null;
+      if (target == null) return;
+      video.currentTime = target;
+      target = null; reps = 0; seeking = false;
+      document.getElementById('p-hint')?.remove();
+    };
+    const nudge = (dir, held, fixed) => {
+      const d = video.duration;
+      if (!d || !isFinite(d)) return;
+      const now = Date.now();
+      reps = held || now - lastPress < 260 ? reps + 1 : 0; // alguns controles repetem a tecla sem avisar que é repetição
+      lastPress = now;
+      target = Math.max(0, Math.min(d - 5, (target == null ? video.currentTime : target) + dir * (fixed || seekStep(reps))));
+      seeking = true;
+      seek.value = (target / d) * 100;
+      seek.style.setProperty('--played', (target / d) * 100 + '%');
+      let h = document.getElementById('p-hint');
+      if (!h) { h = document.createElement('div'); h.id = 'p-hint'; playerEl.appendChild(h); }
+      h.className = 'p-hint seek';
+      h.textContent = `${dir < 0 ? '« ' : ''}${fmtTime(target)}${dir > 0 ? ' »' : ''}`;
+      clearTimeout(commitT);
+      commitT = setTimeout(commit, 900); // controle que não manda "soltou a tecla": aplica depois de uma pausa
+    };
+    tvSet({
+      playerKey: (a, e) => {
+        if (state.playerLesson !== l) return false;
+        if (a === 'back' || a === 'backspace' || a === 'stop') {
+          if (armed) arm(false); else { commit(); document.getElementById('p-back').click(); }
+          return true;
+        }
+        showUi();
+        if (a === 'ok' || a === 'playpause') {
+          if (armed) nextBtn.click();
+          else if (!retryBtn.classList.contains('hidden') && !loading.classList.contains('hidden')) retryBtn.click();
+          else playBtn.click();
+          return true;
+        }
+        if (a === 'play') { video.play().catch(() => {}); return true; }
+        if (a === 'pause') { video.pause(); return true; }
+        if (a === 'left' || a === 'right') { arm(false); nudge(a === 'left' ? -1 : 1, e.repeat); return true; }
+        if (a === 'rw' || a === 'ff') { arm(false); nudge(a === 'rw' ? -1 : 1, e.repeat, 30); return true; }
+        if (a === 'down') { arm(true); return true; }
+        if (a === 'up') { arm(false); return true; }
+        if (a === 'next' && nextBtn) { nextBtn.click(); return true; }
+        return false;
+      },
+      playerKeyUp: (a) => { if (target != null && ['left', 'right', 'rw', 'ff'].includes(a)) commit(); },
+    });
+  }
 }
 
 // Troca o conteúdo de `container` sem destruir o campo de texto que está em foco: no Android, focar de novo um
@@ -1618,6 +2194,7 @@ async function checkUpdateNow() {
 function refreshUpdateMsg() { const el = document.getElementById('upd-msg'); if (el) el.textContent = state.updMsg || ''; }
 
 function render() {
+  if (state.setup) return renderSetup(); // primeiro acesso (ou "Refazer a apresentação") por cima do app
   if (state.playerLesson) { audioPause(); return renderPlayer(); }
   if (state.activeCourse) {
     const html = renderCourseDetail();
@@ -1634,29 +2211,32 @@ function render() {
   }
 
   let body = '';
+  tvShelves = [];
   if (state.tab === 'home') body = renderHome();
   else if (state.tab === 'courses') body = renderCourses();
   else if (state.tab === 'reading') body = renderReading();
   else if (state.tab === 'news') body = renderExplore();
   else if (state.tab === 'libraries') body = renderLibraries();
+  else if (state.tab === 'search') body = renderTvSearch();
   else body = renderAccount();
 
   const entering = state._lastTab !== state.tab; // só ao trocar de aba (não a cada letra digitada)
   state._lastTab = state.tab;
-  const shell = `<div class="m-app${entering ? ' enter' : ''}">${body}${renderTabs()}</div>`;
+  const shell = `<div class="m-app${entering ? ' enter' : ''}">${body}${renderTabs()}${TV ? '' : tipHtml()}</div>`;
   if (entering) root.innerHTML = shell; else swapKeepingFocus(root, shell);
   if (entering) window.scrollTo(0, 0); // trocar de aba começa pelo topo
   bindMainEvents();
+  bindTip();
   if (state.tab === 'home') state._markShown = true;
   if (state.tab === 'reading') hydrateReadingCovers();
   if (state.tab === 'news') {
     const seg = curSeg();
     document.querySelectorAll('[data-seg]').forEach((el) => { el.onclick = () => { state.seg = el.dataset.seg; render(); loadSeg({}); }; });
     if (seg === 'news') newsBind(root, { api, onChange: render, onOpen: (k) => { if (k === 'more') loadNews({ more: true }); else if (k === 'refresh') loadNews({ force: true }); else render(); } });
-    else if (seg === 'photos') photosBind(root, { api, courses: state.courses, onChange: render, onAction: (k) => { if (String(k).startsWith('toast:')) { const m = k.slice(6); if (m) { const h = document.createElement('div'); h.className = 'ph-toast'; h.textContent = m[0] === '!' ? t('m.ph.fail') + ' (' + m.slice(1) + ')' : t(m); document.body.appendChild(h); setTimeout(() => h.remove(), 2200); } } else loadSeg({ more: k === 'more', force: k === 'refresh' }); } });
+    else if (seg === 'photos') photosBind(root, { api, courses: state.courses, onChange: render, onAction: (k) => { if (String(k).startsWith('toast:')) { const m = k.slice(6); if (m) { const h = document.createElement('div'); h.className = 'ph-toast'; h.textContent = m[0] === '!' ? t('m.ph.fail') : t(m); document.body.appendChild(h); setTimeout(() => h.remove(), 2200); } } else loadSeg({ more: k === 'more', force: k === 'refresh' }); } });
     else if (seg === 'audio') audioBind(root, { courses: state.courses, t, lang: state.lang, onChange: render, onAction: (k) => loadSeg({ more: k === 'more', force: k === 'refresh' }) });
     if (entering) loadSeg({});
-  } else if (state.tab === 'home' && shownNews().length && !state._newsHome) { state._newsHome = true; loadNews({}); }
+  } else if (!TV && state.tab === 'home' && shownNews().length && !state._newsHome) { state._newsHome = true; loadNews({}); }
 }
 
 // Seção atual da aba Explorar (a primeira que tiver canal, se a escolhida sumiu).
@@ -1665,7 +2245,7 @@ function segBar() {
   const segs = exploreSegs();
   if (segs.length < 2) return '';
   const cur = curSeg();
-  return `<div class="ex-seg" role="tablist">${segs.map((x) => `<button role="tab" aria-selected="${cur === x}" class="${cur === x ? 'on' : ''}" data-seg="${x}">${t('m.nav.' + x)}</button>`).join('')}</div>`;
+  return `<div class="ex-seg" role="tablist">${segs.map((x) => `<button role="tab" aria-selected="${cur === x}" class="${cur === x ? 'on' : ''}" data-seg="${x}">${t(x === 'news' ? 'm.seg.news' : 'm.nav.' + x)}</button>`).join('')}</div>`;
 }
 function renderExplore() {
   const seg = curSeg(), topbar = segBar();
@@ -1690,6 +2270,13 @@ function bindMainEvents() {
     el.onclick = async () => { state.tab = el.dataset.tab; if (state.tab === 'home') { if (api.getRecentComics) state.recentComics = await api.getRecentComics(); if (api.getStreak) state.streak = await api.getStreak(); } render(); };
   });
   document.getElementById('btn-go-account')?.addEventListener('click', () => { state.tab = 'account'; render(); });
+  root.querySelectorAll('.tvs [data-osk]').forEach((el) => { el.onclick = () => tvSearchKey(el.dataset.osk); });
+  document.getElementById('btn-tv-exit')?.addEventListener('click', () => { localStorage.setItem('lectern-tv', '0'); location.replace(location.pathname); });
+  document.getElementById('btn-tv-pair')?.addEventListener('click', openTvPair);
+  if (document.getElementById('tv-list')) {
+    bindTvList();
+    if (!state._tvListAt || Date.now() - state._tvListAt > 30000) { state._tvListAt = Date.now(); tvListLoad(); }
+  }
   document.getElementById('btn-h-search')?.addEventListener('click', () => {
     state.homeSearchOpen = !state.homeSearchOpen; if (!state.homeSearchOpen) state.homeQuery = '';
     render(); if (state.homeSearchOpen) setTimeout(() => document.getElementById('h-search')?.focus(), 60);
@@ -1713,7 +2300,7 @@ function bindMainEvents() {
     };
   });
 
-  document.querySelectorAll('[data-open-course]').forEach((el) => {
+  bindOpenCourse = (el) => {
     el.onclick = async () => {
       const c = state.courses.find((x) => x.id === el.dataset.openCourse);
       if (!c) return;
@@ -1742,7 +2329,8 @@ function bindMainEvents() {
       if (state.activeCourse === c) render();
       api.getMaterials(c.id).then((m) => { if (state.activeCourse === c) { state.materials = m; render(); } }).catch(() => {});
     };
-  });
+  };
+  document.querySelectorAll('[data-open-course]').forEach(bindOpenCourse);
 
   { const el = document.getElementById('c-search'); if (el) el.oninput = (e) => { state.coursesQuery = e.target.value; render(); }; }
   document.getElementById('sv-search')?.addEventListener('click', () => { state.cSearchOpen = true; render(); document.getElementById('c-search')?.focus(); });
@@ -1934,15 +2522,13 @@ function bindMainEvents() {
     const info = document.getElementById('covers-info'); if (info) info.textContent = t('m.covers.count', { n: 0 });
   });
   document.getElementById('btn-upd-check')?.addEventListener('click', checkUpdateNow);
+  document.getElementById('btn-redo-intro')?.addEventListener('click', () => { startSetup(true); render(); window.scrollTo(0, 0); });
   bindUpdateButtons();
   document.getElementById('btn-logout-tg')?.addEventListener('click', async () => {
     if (!confirm(t('m.confirm.logoutTg'))) return;
     await api.logout();
     state.courses = [];
-    state.loginStep = 2;
-    state.loginKind = 'phone';
-    renderLogin();
-    api.login();
+    startTgLogin();
   });
 }
 
@@ -2010,7 +2596,18 @@ function goBack() {
   if (state.kindPick) { state.kindPick = null; render(); return true; }
   if (state.tab === 'news' && photosViewerOpen()) { photosViewerClose(); render(); return true; }
   if (state.tab === 'news' && newsClose()) { render(); return true; }
-  if (state.onboard > 0 && press('#ob-back')) return true;
+  if (state.setup) {
+    const su = state.setup;
+    if (su.busy) return true;
+    if (su.step === 'prefs') { su.step = 'library'; render(); return true; }
+    if (su.step === 'library' && su.redo) { su.step = 'intro'; render(); return true; }
+    if (su.step === 'intro') { state.setup = null; state._lastTab = null; render(); return true; } // desistiu de refazer: volta para Conta
+    return false; // 1ª etapa do primeiro acesso: sai do app e retoma daqui na próxima abertura
+  }
+  if (state.onboard && press('#ob-back')) return true;
+  if (TV && (press('#l-qr') || q('.tvq'))) return true; // TV: do número volta ao QR; no QR não sai por engano
+  if (q('#l-btn') && state.loginStep === 0 && setupPending() && !state.loginBusy) { state.loginErr = ''; state.onboard = 'welcome'; renderOnboard(); return true; } // primeiro acesso: login → boas-vindas
+  if (state.tab === 'home' && !state.activeCourse && press('#tip-ok')) return true;
   if (q('#l-btn') && state.loginStep === 1) { state.loginStep = 0; state.loginErr = ''; renderLogin(); return true; } // login: chaves → conta
   if (q('#l-btn') && state.loginStep >= 2 && !state.loginBusy) return true; // já pedindo telefone/código: não sai do app por engano
   if (state.activeCourse && press('#btn-back-course')) return true;
@@ -2018,5 +2615,28 @@ function goBack() {
   return false;
 }
 try { CapApp.addListener('backButton', () => { if (!goBack()) CapApp.exitApp(); }); } catch {}
+
+// Modo TV: qual tela está aberta (para lembrar o foco de cada uma) e onde o foco começa.
+function tvScreen() {
+  if (document.querySelector('.m-login, .tvq')) return 'login:' + (state.onboard || [state.loginStep, state.loginVia, state.loginKind].join('.'));
+  if (state.setup) return 'setup';
+  if (state.playerLesson) return 'player';
+  if (state.activeCourse) return 'course:' + state.activeCourse.id;
+  return 'tab:' + state.tab;
+}
+tvInit({
+  t,
+  screen: tvScreen,
+  back: goBack,
+  onFocus: tvOnFocus,
+  defaults: () => ['.hh-play', '.sv-btn.primary', '#btn-resume-course', '[data-play-lesson]', '.tvs .tvk-key', '#tvq-retry', '#tvq-phone', '#ob-next', '#su-next', '#l-email', '#l-api-id', '#l-val', '#l-btn'],
+  // na tela de busca, um teclado físico escreve direto
+  type: (ch, del) => {
+    if (tvScreen() !== 'tab:search') return false;
+    if (del && !tvKb().value) return false;
+    tvSearchKey(del ? 'back' : ch);
+    return true;
+  },
+});
 
 boot().finally(() => window.dispatchEvent(new Event('lectern:ready')));

@@ -52,9 +52,10 @@ function limiter(max) {
 }
 
 class TelegramService extends Emitter {
-  constructor({ store, thumbCache, maxParallel = 8, ahead = AHEAD, senders = 0, patchMdat = false }) {
+  constructor({ store, thumbCache, maxParallel = 8, ahead = AHEAD, senders = 0, patchMdat = false, device = '' }) {
     super();
     this.store = store;
+    this._device = device; // nome do aparelho na lista de sessões do Telegram (a TV se apresenta como "Lectern TV")
     this.thumbCache = thumbCache || {
       _m: new Map(),
       has(k) { return this._m.has(k) ? k : null; },
@@ -108,6 +109,7 @@ class TelegramService extends Emitter {
       connectionRetries: 5,
       baseLogger: undefined,
       useWSS: typeof window !== 'undefined',
+      ...(this._device ? { deviceModel: this._device } : {}),
     });
   }
 
@@ -156,7 +158,104 @@ class TelegramService extends Emitter {
     this.emit('event', { type: 'login-done' });
   }
 
+  // ---------- login por QR: este aparelho (a TV) mostra o QR e outro, já logado, aprova
+  // Emite `login-qr` { token (base64url), ttl (ms) } a cada token novo; o token vence em ~30 s e é renovado sozinho.
+  // Termina com `login-done`. Com senha de duas etapas, pede a senha pelo mesmo `login-ask` do login por número.
+  async qrLogin() {
+    const { Api } = require('telegram');
+    if (!this.client) this.client = this._newClient();
+    const client = this.client;
+    client.setLogLevel && client.setLogLevel('none');
+    const run = (this._qrRun = {});
+    const live = () => this._qrRun === run;
+    const apiId = parseInt(this.store.getSecret('apiId'), 10);
+    const apiHash = this.store.getSecret('apiHash');
+    const is = (o, name) => !!o && o.className === name;
+    let wake = null;
+    const onUpdate = (u) => { if (is(u, 'UpdateLoginToken') && wake) wake(); };
+    const needsPassword = (e) => /SESSION_PASSWORD_NEEDED/.test((e && (e.errorMessage || e.message)) || '');
+    const withPassword = () => client.signInWithPassword({ apiId, apiHash }, {
+      password: (hint) => this._ask('password', { hint: hint || '' }),
+      onError: (err) => {
+        const msg = (err && (err.errorMessage || err.message)) || String(err);
+        this.emit('event', { type: 'login-error', message: msg });
+        return !live() || /AUTH_USER_CANCEL/.test(msg);
+      },
+    });
+    try {
+      if (!client.connected) await client.connect();
+      client.addEventHandler(onUpdate);
+      for (;;) {
+        if (!live()) return false;
+        let res;
+        try {
+          res = await client.invoke(new Api.auth.ExportLoginToken({ apiId, apiHash, exceptIds: [] }));
+          if (is(res, 'auth.LoginTokenMigrateTo')) { // a conta mora em outro data center: troca e importa o token lá
+            await client._switchDC(res.dcId);
+            res = await client.invoke(new Api.auth.ImportLoginToken({ token: res.token }));
+          }
+        } catch (e) {
+          if (!needsPassword(e)) throw e;
+          await withPassword();
+          res = { className: 'auth.LoginTokenSuccess' };
+        }
+        if (!live()) return false;
+        if (is(res, 'auth.LoginTokenSuccess')) break;
+        if (!is(res, 'auth.LoginToken')) throw new Error('QR_UNEXPECTED');
+        // o relógio da TV pode estar errado: a espera fica entre 5 e 30 s, seja qual for o `expires`
+        const ttl = Math.max(5000, Math.min(30000, Number(res.expires) * 1000 - Date.now() - 1000 || 30000));
+        this.emit('event', { type: 'login-qr', token: Buffer.from(res.token).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), ttl });
+        await new Promise((resolve) => { const tm = setTimeout(resolve, ttl); wake = () => { clearTimeout(tm); resolve(); }; run.stop = wake; });
+        wake = null;
+      }
+      this.store.setSecret('session', client.session.save());
+      this.loggedIn = true;
+      this.emit('event', { type: 'login-done' });
+      return true;
+    } catch (e) {
+      if (live()) this.emit('event', { type: 'login-qr-error', message: (e && (e.errorMessage || e.message)) || String(e) });
+      return false;
+    } finally {
+      try { client.removeEventHandler(onUpdate); } catch {}
+      if (live()) this._qrRun = null;
+    }
+  }
+
+  // Para de renovar o QR (a pessoa escolheu entrar com o número, ou saiu da tela).
+  qrLoginStop() {
+    const run = this._qrRun;
+    this._qrRun = null;
+    if (run && run.stop) run.stop();
+  }
+
+  // ---------- o outro lado: este aparelho, já logado, aprova o QR mostrado na TV
+  // `token`: bytes ou base64url. Devolve o aparelho que acabou de entrar (para "TVs conectadas").
+  async acceptLoginToken(token) {
+    const { Api } = require('telegram');
+    const raw = typeof token === 'string' ? Buffer.from(token.replace(/-/g, '+').replace(/_/g, '/'), 'base64') : Buffer.from(token);
+    const a = await this.client.invoke(new Api.auth.AcceptLoginToken({ token: raw }));
+    return this._session(a);
+  }
+
+  _session(a) {
+    return { hash: String(a.hash), device: a.deviceModel || '', platform: a.platform || '', app: a.appName || '', current: !!a.current, active: Number(a.dateActive) || 0, where: [a.country, a.region].filter(Boolean).join(', ') };
+  }
+
+  // Aparelhos com sessão aberta na conta (os mesmos de Ajustes > Dispositivos no Telegram).
+  async listSessions() {
+    const { Api } = require('telegram');
+    const r = await this.client.invoke(new Api.account.GetAuthorizations());
+    return (r.authorizations || []).map((a) => this._session(a));
+  }
+
+  async endSession(hash) {
+    const { Api } = require('telegram');
+    await this.client.invoke(new Api.account.ResetAuthorization({ hash: require('big-integer')(String(hash)) }));
+    return true;
+  }
+
   async logout() {
+    this.qrLoginStop();
     try { if (this.client) await this.client.invoke(new (require('telegram').Api.auth.LogOut)()); } catch {}
     try { if (this.client) await this.client.disconnect(); } catch {}
     this.client = null;
