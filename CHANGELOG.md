@@ -34,6 +34,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.3 — 2026-12-21
+- A tela "Sem conexão" só lista os vídeos e áudios que ainda estão no aparelho (some o que foi apagado por fora do app).
+
 ### 3.5.2 — 2026-12-21
 - **Modo offline**: sem internet o app não abre mais em branco. Mostra a tela "Sem conexão" com os vídeos baixados por canal, toca do aparelho e volta ao normal sozinho quando a internet retorna.
 - Vídeo já baixado não mostra mais o aviso de "Só Wi-Fi" ao tocar.

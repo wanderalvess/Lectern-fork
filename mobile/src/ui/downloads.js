@@ -56,6 +56,20 @@ export function dlLocal(cid, id) {
   return e && e.st === 'done' && e.file && e.size ? e : null;
 }
 
+// Tira do índice o que está marcado como baixado mas já não existe (ou ficou menor) no aparelho (limpou o armazenamento, apagou a pasta).
+export async function dlVerify() {
+  const b = B();
+  if (!b || !b.stat) return;
+  let ch = false;
+  for (const e of dlAll().filter((x) => x.st === 'done' && x.file)) {
+    try {
+      const st = await b.stat({ name: e.file });
+      if (!st || !st.exists || (e.size && Number(st.size) < e.size)) { delete idx[dlKey(e.cid, e.id)]; ch = true; }
+    } catch {}
+  }
+  if (ch) { save(true); changed(); }
+}
+
 // Bytes [start, end] (inclusive) do arquivo baixado, em pedaços.
 export async function* dlRead(e, start, end, step = 512 * 1024) {
   const b = B();

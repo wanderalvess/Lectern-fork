@@ -10,7 +10,7 @@ import { checkUpdate, currentVersion, canUpdateInApp, installUpdate, continueIns
 import { cacheSize, cacheClear, cacheByCourse, cacheClearCourse, fmtBytes } from './comic-cache.js';
 import { mcSize, mcCount, mcClear, mcLimitMb, mcSetLimitMb, LIMITS } from './media-cache.js';
 import { feedSavedSize, feedClearSaved } from './feed-store.js';
-import { dlLocal, dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
+import { dlLocal, dlVerify, dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
 import { getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { App as CapApp } from '@capacitor/app';
@@ -160,6 +160,7 @@ async function offlineStart() {
   state.dismissed = prog.dismissed || {};
   state.courses = state.courses || [];
   state.lessons = state.lessons || [];
+  await dlVerify(); // só lista o que ainda está no aparelho
   render();
   const back = () => { if (state.offline && !state.offlineTrying) offlineRecover(true); };
   window.addEventListener('online', back);

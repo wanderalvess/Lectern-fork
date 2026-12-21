@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.3', 'Ajuste do modo offline', [
+      'A tela "Sem conexão" só lista o que ainda está no aparelho.',
+    ]],
     ['3.5.2', 'Modo offline', [
       'Sem internet, o app abre na tela "Sem conexão" com os vídeos baixados e toca do aparelho. Volta ao normal sozinho quando a internet retorna.',
       'Vídeo baixado não mostra mais o aviso de "Só Wi-Fi".',
@@ -39,6 +42,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.3', 'Offline mode tweak', [
+      'The "No connection" screen only lists what is still on the device.',
+    ]],
     ['3.5.2', 'Offline mode', [
       'With no internet the app opens on a "No connection" screen with your downloaded videos and plays them from the device. It goes back to normal by itself when the internet returns.',
       'Downloaded videos no longer show the "Wi-Fi only" warning.',
@@ -74,6 +80,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.3', 'Ajuste del modo sin conexión', [
+      'La pantalla "Sin conexión" solo lista lo que sigue en el dispositivo.',
+    ]],
     ['3.5.2', 'Modo sin conexión', [
       'Sin internet, la app abre en la pantalla "Sin conexión" con tus videos descargados y los reproduce desde el dispositivo. Vuelve a la normalidad sola cuando regresa internet.',
       'Los videos descargados ya no muestran el aviso de "Solo Wi-Fi".',
