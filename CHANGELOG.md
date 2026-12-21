@@ -5,6 +5,13 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.4.0 — 2026-12-21
+- **Favoritos** no menu lateral, com canais e aulas favoritas.
+- Primeiro uso com **conta Lectern**: traz API ID/Hash e telefone da nuvem.
+- **Filmes e séries**: tipos de mídia na Biblioteca, capa, nota, ano e sinopse do TMDB e filtros e ordenação na lista de aulas.
+- **Downloads offline** com retomada, tocados do disco, e tela Downloads e armazenamento.
+- Tela **Sobre**: versão, verificar atualização, novidades, privacidade e termos. Quadrinhos e livros abrem de novo e canais ocultos podem ser reexibidos.
+
 ### 1.3.0 — 2026-12-20
 - Nova tela **Explorar**: Notícias, Fotos e Áudio dos canais marcados com esses tipos (antes só existia no celular). Notícias com leitor de artigo e busca; Fotos com visualizador (setas do teclado); Áudio com player fixo embaixo (velocidade, retoma de onde parou, próxima faixa).
 - Na Biblioteca, o tipo do canal agora é uma lista (Quadrinhos, Livros, Notícias, Promoções, Receitas, Vagas, Fotos, Áudio) no lugar da caixa de Quadrinhos.
@@ -26,6 +33,12 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 - Primeira versão do instalador para Windows.
 
 ## Celular (Android)
+
+### 3.5.0 — 2026-12-21
+- **Sobre**: novidades, privacidade e termos de uso (o Lectern não hospeda nem gerencia conteúdo).
+- Download para assistir offline também na versão web (Chrome, Edge, Android).
+- **Tirar de Continuar** no Início; favoritar e marcar como assistido no player da TV; abertura da TV mais leve.
+- Só Wi-Fi passa a usar o detector nativo no Android e some onde não funciona; material de aula abre a folha de compartilhar; Verificar atualização some na web.
 
 ### 3.4.0 — 2026-12-21
 - **Primeiro acesso novo**: apresentação, explicação de por que o Telegram pede o número, e a etapa "Montar sua biblioteca", que sugere o tipo de cada canal pelo nome (pode pular e fazer depois). Dicas no Início e "Refazer a apresentação" em Conta.

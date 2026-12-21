@@ -4,6 +4,12 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.0', 'Offline, favoritos e Sobre', [
+      'Download para assistir offline também no navegador (Chrome, Edge e Android) e no computador, com tela de armazenamento.',
+      'Desktop: favoritos, entrar com a conta Lectern no primeiro uso, filmes e séries com capa, nota e filtros, quadrinhos e livros abrindo de novo.',
+      'Tirar de Continuar no celular; favoritar e marcar como assistido no player da TV; abertura da TV mais leve.',
+      'Sobre: novidades, privacidade e termos em todas as versões. Só Wi-Fi e material de aula corrigidos no Android.',
+    ]],
     ['3.4.0', 'Primeiro acesso novo e TV', [
       'Primeiro acesso refeito: apresentação, por que o Telegram pede o número e a etapa "Montar sua biblioteca", que sugere o tipo de cada canal.',
       'Celular como controle da TV: com a mesma conta Lectern nos dois, "Tocar na TV" abre o vídeo na TV e o celular controla.',
@@ -26,6 +32,12 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.0', 'Offline, favorites and About', [
+      'Download to watch offline also in the browser (Chrome, Edge and Android) and on the computer, with a storage screen.',
+      'Desktop: favorites, sign in with your Lectern account on first run, movies and series with poster, rating and filters, comics and books open again.',
+      'Remove from Continue on the phone; favorite and mark as watched in the TV player; lighter TV intro.',
+      'About: news, privacy and terms in every version. Wi-Fi only and lesson materials fixed on Android.',
+    ]],
     ['3.4.0', 'New first run and TV', [
       'New first run: introduction, why Telegram asks for your number, and "Build your library", which suggests a type for each channel.',
       'Phone as the TV remote: with the same Lectern account on both, "Play on TV" opens the video on the TV and the phone controls it.',
@@ -48,6 +60,12 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.0', 'Sin conexión, favoritos y Acerca de', [
+      'Descarga para ver sin conexión también en el navegador (Chrome, Edge y Android) y en el computador, con pantalla de almacenamiento.',
+      'Escritorio: favoritos, entrar con la cuenta Lectern en el primer uso, películas y series con portada, nota y filtros, cómics y libros se abren de nuevo.',
+      'Quitar de Continuar en el celular; favorito y marcar como visto en el reproductor de la TV; intro de TV más ligera.',
+      'Acerca de: novedades, privacidad y términos en todas las versiones. Solo Wi-Fi y materiales de clase corregidos en Android.',
+    ]],
     ['3.4.0', 'Nuevo primer acceso y TV', [
       'Primer acceso renovado: presentación, por qué Telegram pide tu número y "Arma tu biblioteca", que sugiere el tipo de cada canal.',
       'El móvil como control de la TV: con la misma cuenta Lectern en ambos, "Reproducir en la TV" abre el video en la TV y el móvil lo controla.',

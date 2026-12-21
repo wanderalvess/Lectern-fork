@@ -1,13 +1,13 @@
 {
-    "versionCode":  17,
-    "versionName":  "3.4.0",
-    "url":  "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes":  "Primeiro acesso novo, com a etapa Montar sua biblioteca; o celular vira controle da TV (Tocar na TV, com a mesma conta Lectern nos dois); a aba de feeds agora se chama Explorar.",
-    "desktop":  {
-                    "version":  "1.3.0",
-                    "url":  "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.3.0",
-                    "notes":  "Nova tela Explorar (notícias, fotos e áudio dos seus canais), tipos de canal Receitas e Vagas e seletor de tipo na Biblioteca."
-                },
-    "apk":  "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256":  "f1d00c13d7d2d000a6208dced90cf4e6c575f216fdb4c3df510ffcb08c182c55"
+    "versionCode": 18,
+    "versionName": "3.5.0",
+    "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
+    "notes": "Sobre com novidades e privacidade; download offline também na web; Tirar de Continuar; favoritar e marcar como assistido na TV; abertura da TV mais leve; Só Wi-Fi e material de aula corrigidos.",
+    "desktop": {
+        "version": "1.4.0",
+        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.4.0",
+        "notes": "Favoritos, entrar com a conta Lectern, filmes e séries com TMDB e filtros, downloads offline e tela Sobre."
+    },
+    "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
+    "sha256": "bd01a6d41e594d79c69f51e96a9ad7da27a4e9667c7af62e0fbaec8da76d3588"
 }
