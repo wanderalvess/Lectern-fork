@@ -4,10 +4,15 @@ import './ui/styles.css';
 import { createMobileApi } from './api.js';
 import { attachMediaBridge } from './adapters/media.js';
 import { attachCellularGuard } from './adapters/network.js';
+import { installWebDownloads, webDownloadsSupported } from './adapters/web-downloads.js';
+import { Capacitor } from '@capacitor/core';
+import { detectTv } from './ui/tv-focus.js';
 
 async function boot() {
   const { tg, store } = createMobileApi();
   attachCellularGuard(store);
+  // Versão web em computador/Android: downloads offline guardados no navegador (iPhone e TV não têm como).
+  if (Capacitor.getPlatform() === 'web' && !detectTv() && !window.__lecternDlBackend && webDownloadsSupported()) installWebDownloads();
   await store.ready;
   // Na versão web (iPhone/navegador) pede para o sistema não apagar os dados do app (sessão do Telegram, progresso).
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
@@ -36,7 +41,7 @@ boot();
   const hide = () => {
     if (done) return;
     done = true;
-    const min = document.documentElement.classList.contains('tvlite') ? 1500 : 2600; // na TV a abertura é mais curta
+    const min = document.documentElement.classList.contains('tvlite') ? 1900 : 2600; // na TV a abertura é mais curta
     const wait = Math.max(0, min - (performance.now() - t0));
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, wait);
   };

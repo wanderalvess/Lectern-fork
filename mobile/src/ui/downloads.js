@@ -273,6 +273,7 @@ async function runOne(e) {
     }
     if (!idx[k]) { b.remove({ name: e.file }).catch(() => {}); return; }
     if (e.got < e.size) throw new Error('incompleto');
+    if (b.prepare) await b.prepare({ name: e.file }).catch(() => {});
     e.st = 'done'; e.at = Date.now(); e.data = false;
   } catch (err) {
     if (!idx[k]) return;
