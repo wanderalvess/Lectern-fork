@@ -6,6 +6,7 @@ const NOTES = {
   pt: [
     ['3.6.0', 'Vídeos do computador no celular', [
       'As pastas de "Vídeos do PC" aparecem na aba Vídeos (app Android): assista no celular, baixe ou mande para a TV. Ligue a opção em Conta online no Lectern do computador (versão 1.6.0) e use o mesmo Wi-Fi.',
+      'Boas-vindas e login novos, com botão Voltar e campos com nome.',
       'Conta e Bibliotecas ajustadas para telas estreitas.',
       'O celular encontra também as TVs ligadas ao Lectern do computador (versão 1.5.0), de várias marcas, em "Tocar na TV".',
       'Ao abrir o app, uma TV parada há muito tempo volta a aparecer em até cerca de meio minuto.',
@@ -60,6 +61,7 @@ const NOTES = {
   en: [
     ['3.6.0', 'Computer videos on your phone', [
       'The "PC videos" folders show up in the Videos tab (Android app): watch on the phone, download or send to the TV. Turn on the option in Online account in Lectern on the computer (version 1.6.0) and use the same Wi-Fi.',
+      'New welcome and sign-in screens, with a Back button and labeled fields.',
       'Account and Libraries adjusted for narrow screens.',
       'The phone also finds TVs of many brands connected through Lectern on your computer (version 1.5.0) in "Play on TV".',
       'When you open the app, a TV idle for a long time shows up again within about half a minute.',
@@ -114,6 +116,7 @@ const NOTES = {
   es: [
     ['3.6.0', 'Videos del equipo en el móvil', [
       'Las carpetas de "Videos del PC" aparecen en la pestaña Videos (app Android): mira en el móvil, descarga o envía a la TV. Activa la opción en Cuenta en línea en Lectern del equipo (versión 1.6.0) y usa la misma red Wi-Fi.',
+      'Bienvenida e inicio de sesión nuevos, con botón Volver y campos con nombre.',
       'Cuenta y Bibliotecas ajustadas para pantallas estrechas.',
       'El móvil también encuentra TVs de varias marcas conectadas al Lectern del equipo (versión 1.5.0) en "Reproducir en la TV".',
       'Al abrir la app, una TV inactiva desde hace mucho vuelve a aparecer en cerca de medio minuto.',

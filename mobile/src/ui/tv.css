@@ -3,7 +3,7 @@
    Medidas pensadas para uma tela de 1280×720; `tv.js` amplia o <body> (zoom) até a largura real.
    ===================================================================== */
 
-body.tv { --tv-nav: 208px; --tv-pad: 60px; --tv-ring: #fff; overflow-x: hidden; cursor: default; }
+body.tv { max-width: none; /* os 100vw do celular encolhem junto com o zoom: em TV de 960 px sobrava um terço da tela */ --tv-nav: 208px; --tv-pad: 60px; --tv-ring: #fff; overflow-x: hidden; cursor: default; }
 html.tv::-webkit-scrollbar, body.tv ::-webkit-scrollbar { display: none; }
 html.tv { scrollbar-width: none; }
 body.tv * { scrollbar-width: none; }
@@ -100,7 +100,7 @@ body.tv .m-detail-meta { font-size: 19px; }
 body.tv #btn-resume-course { width: auto; max-width: 760px; height: 64px; padding: 0 32px; font-size: 21px; justify-content: flex-start; }
 body.tv .m-searchrow #l-favs, body.tv .m-lstat, body.tv .m-filters, body.tv .m-lesson .m-info-btn, body.tv .m-lesson .m-dl-btn, body.tv .m-lesson [data-dl], body.tv .m-detail-hero .m-fav { display: none !important; }
 body.tv .m-searchrow { max-width: 520px; margin-top: 22px; }
-body.tv .m-input { height: 58px; font-size: 20px; border-radius: 14px; }
+body.tv .m-input { height: 52px; font-size: 20px; border-radius: 14px; }
 body.tv .sd-tabs { gap: 12px; flex-wrap: wrap; margin-top: 20px; padding: 6px; }
 body.tv .sd-tabs .m-chip { border-radius: 12px; }
 body.tv .m-lesson { padding: 14px; gap: 22px; border-radius: 16px; max-width: 1000px; }
@@ -149,14 +149,8 @@ body.tv .tvk-key.tv-focus { background: #fff; color: #0B0C10; outline-offset: 1p
 .tvk-label { font-size: 19px; color: var(--text-2); margin-bottom: 10px; min-height: 24px; }
 
 /* ---- login ---- */
-body.tv .m-login { min-height: var(--tv-h, 720px); }
 body.tv .m-app.no-tabs.m-page { max-width: 640px; margin: 0 auto; padding-top: 28px; }
-body.tv .m-login-card { max-width: none; padding: 30px; }
-body.tv .m-login-title { font-size: 32px; }
-body.tv .m-login-sub, body.tv .m-login-note { font-size: 18px; }
-body.tv .m-login-note { max-width: none; }
-body.tv .m-feats b, body.tv .m-checks li, body.tv .m-ob-steps li, body.tv .m-why p, body.tv .m-why b { font-size: 18px; }
-body.tv .m-feats small { font-size: 16px; }
+body.tv .m-checks li, body.tv .m-ob-steps li, body.tv .m-why p, body.tv .m-why b { font-size: 18px; }
 body.tv .m-pw-eye { display: none; }
 
 /* ---- login por QR ---- */
@@ -236,7 +230,7 @@ body.tv *, body.tv *::before, body.tv *::after { -webkit-backdrop-filter: none !
 body.tv img { filter: none !important; }
 body.tv .hh-bg img, body.tv .sv-hero-bg, body.tv .m-detail-hero > img { display: none; } /* capas desfocadas de fundo: fica o degradê */
 body.tv .m-car-cover, body.tv .sv-poster-cover, body.tv .sv-wide-cover, body.tv .m-lesson, body.tv .m-chip, body.tv .m-chip.active,
-body.tv .hh-poster, body.tv .sv-hero-art, body.tv .sd-poster, body.tv .m-login-card, body.tv .hh-play, body.tv .sv-btn, body.tv .m-btn { box-shadow: none; }
+body.tv .hh-poster, body.tv .sv-hero-art, body.tv .sd-poster, body.tv .hh-play, body.tv .sv-btn, body.tv .m-btn { box-shadow: none; }
 body.tv .hh-title, body.tv .sv-hero-title { text-shadow: none; }
 body.tv .m-box, body.tv .m-group { background: var(--surface); }
 body.tv .m-btn.secondary { background: var(--elevated); }
@@ -304,3 +298,16 @@ body.tv #p-rate { font-size: 20px; min-height: 52px; padding: 0 22px; }
 body.tv .m-seek.tv-focus { outline: none; box-shadow: none !important; }
 body.tv .m-seek.tv-focus::-webkit-slider-thumb { width: 34px; height: 34px; margin-top: -13px; box-shadow: 0 0 0 8px rgba(124, 140, 255, .55); }
 body.tv .m-seek.tv-focus::-webkit-slider-runnable-track { height: 12px; }
+
+/* ---- boas-vindas ---- */
+body.tv .m-app.no-tabs.m-page.wl { --u: 5px; max-width: none; min-height: var(--tv-h, 720px); padding: 32px 70px; }
+body.tv .wl-title { font-size: 50px; }
+body.tv .wl-sub { font-size: 21px; }
+body.tv .wl-note { font-size: 18px; }
+body.tv .wl-art.play * { animation: none; }
+body.tv .m-login .wl-title { font-size: 36px; }
+body.tv .m-login .wl-sub { font-size: 19px; }
+body.tv .m-login .wl-note { font-size: 16px; }
+body.tv .m-login .wl-text { max-width: 520px; }
+body.tv .wl-field label { font-size: 18px; }
+body.tv .wl-field .m-input { height: 52px; font-size: 20px; }

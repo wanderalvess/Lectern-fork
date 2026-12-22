@@ -45,6 +45,7 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ### 3.6.0 — em teste
 - **Vídeos do computador**: as pastas de "Vídeos do PC" (desktop 1.6.0) aparecem na aba Vídeos. Dá para assistir no celular, baixar e mandar para as TVs que o computador atende. Só no app Android; precisa do computador ligado e no mesmo Wi-Fi.
+- **Boas-vindas e login novos** (celular, web e TV): os arquivos do canal viram uma estante, campos com rótulo visível e botão Voltar nas etapas da conta e das chaves.
 - **Conta** e **Bibliotecas** em telas estreitas: e-mail e nome inteiros, botões que não espremem o texto; notícias, quadrinhos, fotos e áudio não aparecem mais como "Não é curso".
 - O celular **acorda as TVs** da conta ao abrir: a TV parada, ou ligada ao Lectern do computador (1.5.0), volta a aparecer em "Tocar na TV" em até cerca de meio minuto.
 - Muito menos uso da conta online: a TV parada quase não a consulta, e o progresso sobe no máximo a cada 90 s durante o vídeo e ao sair do app.
