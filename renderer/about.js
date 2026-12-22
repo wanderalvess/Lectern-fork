@@ -4,6 +4,10 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['PC 1.6.1', 'Login do Telegram e chave do TMDB', [
+      'O login do Telegram só é pedido quando a sessão acabou de verdade; se a conexão falhar ao abrir, o app tenta de novo sozinho.',
+      'Passo a passo com links para gerar a chave do TMDB, em Conta online.',
+    ]],
     ['PC 1.6.0', 'Vídeos do PC no celular', [
       'Suas pastas de "Vídeos do PC" podem aparecer no app Android da mesma conta, no mesmo Wi-Fi, para assistir ou baixar. Ligue em Conta online.',
     ]],
@@ -40,6 +44,10 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['PC 1.6.1', 'Telegram sign-in and TMDB key', [
+      'Telegram sign-in is only requested when the session has really ended; if the connection fails on startup, the app retries by itself.',
+      'Step-by-step guide with links to get the TMDB key, in Online account.',
+    ]],
     ['PC 1.6.0', 'PC videos on your phone', [
       'Your "PC videos" folders can show up in the Android app of the same account, on the same Wi-Fi, to watch or download. Turn it on in Online account.',
     ]],
@@ -76,6 +84,10 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['PC 1.6.1', 'Inicio de sesión de Telegram y clave de TMDB', [
+      'El inicio de sesión de Telegram solo se pide cuando la sesión terminó de verdad; si falla la conexión al abrir, la app reintenta sola.',
+      'Guía paso a paso con enlaces para obtener la clave de TMDB, en Cuenta en línea.',
+    ]],
     ['PC 1.6.0', 'Videos del PC en el móvil', [
       'Tus carpetas de "Videos del PC" pueden aparecer en la app Android de la misma cuenta, en la misma red Wi-Fi, para ver o descargar. Actívalo en Cuenta en línea.',
     ]],
