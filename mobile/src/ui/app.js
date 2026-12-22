@@ -2,6 +2,7 @@ import { SW_BASE } from '../adapters/swbase.js';
 import { mt } from './i18n-mobile.js';
 import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS, cleanName } from './tmdb.js';
 import { icons } from './icons.js';
+import { welcomeArt, welcomeStart } from './welcome.js';
 import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
 import { photosHtml, photosBind, photosLoad, photosViewerClose, photosViewerOpen } from './photos.js';
@@ -313,10 +314,17 @@ api.onEvent(async (ev) => {
 // 'lectern-setup': 'pending' das boas-vindas até o fim de "Montar sua biblioteca" + preferências; depois 'done'.
 // 'lectern-tips': dicas do Início que ainda faltam mostrar (só para quem passou pelo fluxo ou pediu para refazer).
 const setupPending = () => !TV && localStorage.getItem('lectern-setup') === 'pending'; // na TV não há "Montar sua biblioteca": isso se faz no celular
-const heroFeatures = () => [['video', 'm.hero.f1', 'm.hero.f1d'], ['reading', 'm.hero.f2', 'm.hero.f2d'], ['spark', 'm.hero.f3', 'm.hero.f3d']]
-  .map(([ic, ti, de]) => `<li><span class="m-feat-ic">${icons[ic](20)}</span><span><b>${t(ti)}</b><small>${t(de)}</small></span></li>`).join('');
-const heroBlock = () => `<div class="m-hero-brand"><div class="m-login-mark big">${icons.play(36)}</div><div class="m-login-name">Lectern</div><p class="m-hero-tag">${t('m.hero.tag')}</p></div>`;
-const smallBrand = () => `<div class="m-login-brand"><div class="m-login-mark">${icons.play(30)}</div><div class="m-login-name">Lectern</div></div>`;
+// Casca das telas antes do login: marca no alto, texto ou formulário de um lado e a estante do outro.
+// `cls`: 'm-login' nas telas de formulário; `top`: o que vai no canto (idioma ou Voltar).
+const wlShell = ({ cls = '', top = '', play = false, body }) => `
+    <div class="m-app no-tabs m-page wl ${cls}">
+      <header class="wl-top"><div class="wl-brand"><span class="m-login-mark">${icons.play(18)}</span>Lectern</div>${top}</header>
+      <main class="wl-main">
+        ${welcomeArt(state.lang, play)}
+        <div class="wl-text">${body}</div>
+      </main>
+    </div>`;
+const wlBack = (id) => `<button id="${id}" type="button" class="m-link wl-back">${t('m.ob.back')}</button>`;
 const howBlock = () => `<ol class="m-ob-steps"><li>${t('m.ob.how.s1')}</li><li>${t('m.ob.how.s2')}</li><li>${t('m.ob.how.s3')}</li></ol>
   <ul class="m-checks"><li>${t('m.ob.2.p1')}</li><li>${t('m.ob.2.p2')}</li><li>${t('m.ob.2.p3')}</li></ul>`;
 const langSeg = () => `<div class="m-seg m-seg-inline ob-lang" role="group" aria-label="${t('m.settings.lang')}">${[['pt', 'PT'], ['en', 'EN'], ['es', 'ES']].map(([k, l]) => `<button class="${state.lang === k ? 'active' : ''}" data-ob-lang="${k}">${l}</button>`).join('')}</div>`;
@@ -324,36 +332,38 @@ const bindLangSeg = (again) => root.querySelectorAll('[data-ob-lang]').forEach((
   el.onclick = async () => { state.lang = el.dataset.obLang; try { state.settings = await api.setSettings({ lang: state.lang }); } catch {} again(); };
 });
 
+function renderWelcome() {
+  root.innerHTML = wlShell({ top: langSeg(), play: !state.wlPlayed, body: `
+          <h1 class="wl-title">${t('m.wl.t')}</h1>
+          <p class="wl-sub">${t('m.wl.d')}</p>
+          <div class="wl-cta">
+            <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
+            <button id="ob-how" class="m-link">${t('m.ob.how.t')}</button>
+          </div>
+          <p class="wl-note">${t('m.wl.p')}</p>` });
+  state.wlPlayed = true;
+  welcomeStart(root);
+}
+function renderObCard(v) {
+  root.innerHTML = v === 'keys' ? wlShell({ cls: 'm-login', body: `
+        <h1 class="wl-title">${t('m.ob.3.t')}</h1>
+        <p class="wl-sub">${t('m.ob.3.d')}</p>
+        <div class="m-stack">
+          <ol class="m-ob-steps"><li>${t('m.ob.3.s1')}</li><li>${t('m.ob.3.s2')}</li><li>${t('m.ob.3.s3')}</li></ol>
+          <button id="ob-back" class="m-btn">${t('m.ob.back')}</button>
+          <a class="m-btn secondary" href="https://my.telegram.org" target="_blank" rel="noopener" style="text-decoration:none">${t('m.ob.3.open')}</a>
+          <p class="wl-note">${t('m.ob.3.note')}</p>
+        </div>` })
+    : wlShell({ cls: 'm-login', top: wlBack('ob-back'), body: `
+        <h1 class="wl-title">${t('m.ob.how.t')}</h1>
+        <div class="m-stack">${howBlock()}
+          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
+        </div>` });
+}
 // Antes do login: 'welcome' (uma tela só), 'how' (como funciona) e 'keys' (guia das chaves, aberto pelo login).
 function renderOnboard() {
   const v = state.onboard;
-  const card = v === 'keys' ? `
-        <h1 class="m-login-title">${t('m.ob.3.t')}</h1>
-        <div class="m-stack"><div class="m-ob-ic">${icons.key(34)}</div><p class="m-login-sub">${t('m.ob.3.d')}</p>
-          <ol class="m-ob-steps"><li>${t('m.ob.3.s1')}</li><li>${t('m.ob.3.s2')}</li><li>${t('m.ob.3.s3')}</li></ol>
-          <a class="m-btn secondary" href="https://my.telegram.org" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">${t('m.ob.3.open')}</a>
-          <p class="m-muted">${t('m.ob.3.note')}</p>
-          <button id="ob-back" class="m-btn">${t('m.ob.back')}</button>
-        </div>`
-    : v === 'how' ? `
-        <h1 class="m-login-title">${t('m.ob.how.t')}</h1>
-        <div class="m-stack">${howBlock()}
-          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
-          <button id="ob-back" class="m-link" style="align-self:center">${t('m.ob.back')}</button>
-        </div>`
-    : `
-        <h1 class="m-login-title">${t('m.ob.1.t')}</h1>
-        <p class="m-login-sub">${t('m.ob.1.d')}</p>
-        <div class="m-stack"><ul class="m-feats">${heroFeatures()}</ul>
-          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
-          <button id="ob-how" class="m-link" style="align-self:center">${t('m.ob.how.t')}</button>
-        </div>`;
-  root.innerHTML = `
-    <div class="m-app no-tabs m-page m-login">
-      ${v === 'welcome' ? heroBlock() : smallBrand()}
-      <div class="m-login-card">${card}</div>
-      ${v === 'welcome' ? langSeg() : ''}
-    </div>`;
+  if (v === 'welcome') renderWelcome(); else renderObCard(v);
   window.scrollTo(0, 0);
   const enter = () => {
     if (!TV && !localStorage.getItem('lectern-onboarded')) localStorage.setItem('lectern-setup', 'pending'); // conta nova neste aparelho: segue o fluxo depois do login
@@ -460,17 +470,11 @@ function renderSetup() {
   const n = su.step === 'intro' ? 1 : su.step === 'library' ? 2 : 3;
   const steps = `<div class="m-steps">${[1, 2, 3].map((i) => `<div class="m-step ${n >= i ? 'active' : ''}"></div>`).join('')}</div>`;
   if (su.step === 'intro') {
-    root.innerHTML = `
-    <div class="m-app no-tabs m-page m-login">
-      ${heroBlock()}
-      <div class="m-login-card">
-        <h1 class="m-login-title">${t('m.ob.how.t')}</h1>
+    root.innerHTML = wlShell({ cls: 'm-login', top: `<button id="su-cancel" class="m-link wl-back">${t('m.su.notNow')}</button>`, body: `
+        <h1 class="wl-title">${t('m.ob.how.t')}</h1>
         <div class="m-stack">${howBlock()}
           <button id="su-next" class="m-btn">${t('m.ob.next')}</button>
-          <button id="su-cancel" class="m-link" style="align-self:center">${t('m.su.notNow')}</button>
-        </div>
-      </div>
-    </div>`;
+        </div>` });
   } else {
     root.innerHTML = `
     <div class="m-app no-tabs m-page su">
@@ -604,57 +608,48 @@ function renderLogin() {
   const eye = (id) => `<button type="button" class="m-pw-eye" data-eye="${id}" aria-label="${t('m.login.showPw')}">${icons.eye()}</button>`;
   const title = up ? t('m.login.upTitle') : step === 0 ? t('m.login.accTitle') : step === 1 ? t('m.login.apiTitle') : state.loginKind === 'phone' ? t('m.login.phoneTitle') : state.loginKind === 'code' ? t('m.login.codeTitle') : t('m.login.pwTitle');
   const sub = up ? t('m.login.upSub') : step === 0 ? t('m.login.accSub') : step === 1 ? t('m.login.apiSub') : state.loginKind === 'phone' ? t('m.login.phoneSub') : state.loginKind === 'code' ? t('m.login.codeSub') : (state.loginHint || t('m.login.pwSub'));
-  root.innerHTML = `
-    <div class="m-app no-tabs m-page m-login">
-      ${step === 0 ? heroBlock() : `<div class="m-login-brand">
-        <div class="m-login-mark">${icons.play(30)}</div>
-        <div class="m-login-name">Lectern</div>
-      </div>`}
-      ${step >= 1 ? `<div class="m-steps">
-        <div class="m-step ${step >= 1 ? 'active' : ''}"></div>
-        <div class="m-step ${step >= 2 ? 'active' : ''}"></div>
-        <div class="m-step ${step >= 3 ? 'active' : ''}"></div>
-      </div>` : ''}
-      <div class="m-login-card">
-        <h1 class="m-login-title">${title}</h1>
-        <p class="m-login-sub">${esc(sub)}</p>
-        <div class="m-stack">
+  const dis = state.loginBusy ? 'disabled' : '';
+  const field = (id, label, attrs, pw) => {
+    const input = `<input id="${id}" class="m-input" aria-label="${label}" ${attrs}>`; // o teclado da TV lê o aria-label
+    return `<div class="wl-field"><label for="${id}">${label}</label>${pw ? `<div class="m-pw">${input}${eye(id)}</div>` : input}</div>`;
+  };
+  const form = step === 0 ? `
+            ${field('l-email', t('m.account.email'), 'type="email" autocomplete="email"')}
+            ${field('l-pass', t('m.account.password'), `type="password" autocomplete="${up ? 'new-password' : 'current-password'}"`, true)}
+            ${up ? field('l-pass2', t('m.login.pass2'), 'type="password" autocomplete="new-password"', true) : `<button id="l-forgot" type="button" class="m-link wl-forgot" ${dis}>${t('m.login.forgot')}</button>`}`
+    : step === 1 ? `
+            ${field('l-api-id', 'API ID', 'inputmode="numeric" placeholder="12345678"')}
+            ${field('l-api-hash', 'API Hash', 'autocomplete="off"')}
+            <button id="l-guide" type="button" class="m-link wl-forgot">${t('m.ob.guide')}</button>`
+    : state.loginKind === 'phone' ? `
+            <div class="m-phone">
+              ${field('l-cc', t('m.login.cc'), `type="tel" inputmode="tel" value="${esc(localStorage.getItem('lectern-cc') || '+55')}"`)}
+              ${field('l-val', t('m.login.phone'), `type="tel" inputmode="tel" autocomplete="tel-national" placeholder="${t('m.login.phonePh')}" value="${esc(localStorage.getItem('lectern-phone') || '')}"`)}
+            </div>`
+    : state.loginKind === 'code' ? field('l-val', t('m.login.codePh'), 'inputmode="numeric" autocomplete="one-time-code"')
+    : field('l-val', t('m.login.pwPh'), 'type="password" autocomplete="current-password"', true);
+  const phone = step >= 2 && state.loginKind === 'phone';
+  root.innerHTML = wlShell({ cls: 'm-login', top: step < 2 && !TV ? wlBack('l-back') : '', body: `
+        ${step >= 1 ? `<div class="m-steps">${[1, 2, 3].map((n) => `<div class="m-step ${step >= n ? 'active' : ''}"></div>`).join('')}</div>` : ''}
+        <h1 class="wl-title">${title}</h1>
+        <p class="wl-sub">${esc(sub)}</p>
+        <div class="m-stack">${form}
+          <div class="m-err" role="alert">${esc(state.loginErr)}</div>
+          ${state.loginMsg ? `<div class="m-ok" role="status">${esc(state.loginMsg)}</div>` : ''}
+          <button id="l-btn" class="m-btn" ${dis}>
+            ${state.loginBusy ? `<span class="m-spin"></span>${t('m.login.connecting')}` : up ? t('m.account.create') : step === 0 ? t('m.account.signIn') : t('m.login.next')}
+          </button>
+          ${TV && phone && api.qrLoginStart ? `<button id="l-qr" class="m-btn secondary" ${dis}>${t('m.tv.qrBack')}</button>` : ''}
           ${step === 0 ? `
-            <input id="l-email" class="m-input" type="email" autocomplete="email" placeholder="${t('m.account.email')}">
-            <div class="m-pw"><input id="l-pass" class="m-input" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${t('m.account.password')}">${eye('l-pass')}</div>
-            ${up ? `<div class="m-pw"><input id="l-pass2" class="m-input" type="password" autocomplete="new-password" placeholder="${t('m.login.pass2')}">${eye('l-pass2')}</div>` : `<button id="l-forgot" type="button" class="m-link" style="justify-self:end;align-self:flex-end;margin:-8px 0" ${state.loginBusy ? 'disabled' : ''}>${t('m.login.forgot')}</button>`}
-          ` : step === 1 ? `
-            <input id="l-api-id" class="m-input" inputmode="numeric" placeholder="API ID (ex: 12345678)">
-            <input id="l-api-hash" class="m-input" placeholder="API Hash">
-            <p class="m-muted">${t('m.login.apiHelp')}</p>
-            <button id="l-guide" class="m-link" style="align-self:flex-start">${t('m.ob.guide')}</button>
-          ` : state.loginKind === 'phone' ? `
-            <div class="m-phone"><input id="l-cc" class="m-input" type="tel" inputmode="tel" aria-label="${t('m.login.cc')}" value="${esc(localStorage.getItem('lectern-cc') || '+55')}"><input id="l-val" class="m-input" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="${t('m.login.phonePh')}" value="${esc(localStorage.getItem('lectern-phone') || '')}"></div>
-            <div class="m-why">
+            <button id="l-mode" class="m-btn secondary" ${dis}>${up ? t('m.login.haveAccount') : t('m.account.create')}</button>
+            <button id="l-skip" class="m-link">${t('m.login.skip')}</button>
+          ` : ''}
+          ${phone ? `<div class="m-why">
               <b>${t('m.login.whyT')}</b>
               <p>${t('m.login.why1')}</p>
               <ul class="m-checks"><li>${t('m.login.whyYes')}</li><li class="no">${t('m.login.whyNo1')}</li><li class="no">${t('m.login.whyNo2')}</li></ul>
-            </div>
-          ` : state.loginKind === 'code' ? `
-            <input id="l-val" class="m-input" inputmode="numeric" autocomplete="one-time-code" placeholder="${t('m.login.codePh')}">
-          ` : `
-            <div class="m-pw"><input id="l-val" class="m-input" type="password" autocomplete="current-password" placeholder="${t('m.login.pwPh')}">${eye('l-val')}</div>
-          `}
-          <div class="m-err" role="alert">${esc(state.loginErr)}</div>
-          ${state.loginMsg ? `<div class="m-ok" role="status">${esc(state.loginMsg)}</div>` : ''}
-          <button id="l-btn" class="m-btn" ${state.loginBusy ? 'disabled' : ''}>
-            ${state.loginBusy ? `<span class="m-spin"></span>${t('m.login.connecting')}` : up ? t('m.account.create') : step === 0 ? t('m.account.signIn') : t('m.login.next')}
-          </button>
-          ${TV && step === 2 && state.loginKind === 'phone' && api.qrLoginStart ? `<button id="l-qr" class="m-btn secondary" ${state.loginBusy ? 'disabled' : ''}>${t('m.tv.qrBack')}</button>` : ''}
-          ${step === 0 ? `
-            <button id="l-mode" class="m-btn secondary" ${state.loginBusy ? 'disabled' : ''}>${up ? t('m.login.haveAccount') : t('m.account.create')}</button>
-            <button id="l-skip" class="m-link" style="align-self:center">${t('m.login.skip')}</button>
-          ` : ''}
-        </div>
-      </div>
-      <p class="m-login-note">${step === 0 ? t('m.login.accNote') : t('m.login.privacy')}</p>
-    </div>
-  `;
+            </div>` : `<p class="wl-note">${step === 0 ? t('m.login.accNote') : step === 1 ? t('m.login.apiHelp') : t('m.login.privacy')}</p>`}
+        </div>` });
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el) el.value = v; }
   root.querySelectorAll('[data-eye]').forEach((b) => { b.onclick = () => { const i = document.getElementById(b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; i.focus(); }; });
   root.querySelectorAll('.m-login input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('l-btn').click(); } }));
@@ -693,6 +688,11 @@ function renderLogin() {
   if (step >= 2 && !TV) document.getElementById('l-val')?.focus();
   document.getElementById('l-qr')?.addEventListener('click', () => { state.loginErr = ''; startTgLogin(); });
   if (step >= 2 && state.loginKind === 'phone') hydratePhone();
+  document.getElementById('l-back')?.addEventListener('click', () => {
+    if (state.loginBusy) return;
+    state.loginErr = ''; state.loginMsg = '';
+    if (step === 1) { state.loginStep = 0; renderLogin(); } else { state.onboard = 'welcome'; renderOnboard(); }
+  });
   document.getElementById('l-guide')?.addEventListener('click', () => { state.onboard = 'keys'; renderOnboard(); });
   document.getElementById('l-skip')?.addEventListener('click', () => { state.loginStep = 1; state.loginErr = ''; renderLogin(); });
   document.getElementById('l-mode')?.addEventListener('click', () => { state.loginMode = up ? 'in' : 'up'; state.loginErr = ''; state.loginMsg = ''; renderLogin(); });
@@ -2035,7 +2035,7 @@ function remoteTryPlay(v) {
 }
 async function remoteTvPlay(a) {
   const c = state.courses.find((x) => String(x.id) === a.c);
-  if (!c || state.setup || document.querySelector('.m-login, .tvq')) return; // canal que esta TV não tem, ou TV ainda no login
+  if (!c || state.setup || document.querySelector('.m-login, .wl, .tvq')) return; // canal que esta TV não tem, ou TV ainda no login
   closeSheet();
   let lessons = (state.cachedLessons || {})[c.id] || (state.activeCourse === c ? state.lessons : null);
   if (!lessons || !lessons.some((x) => String(x.id) === a.l)) {
@@ -2099,7 +2099,7 @@ function remoteChanged(kind) {
 function remoteBarSync() {
   if (TV || !remoteClient) return;
   const tv = remoteClient.tvs().find((x) => x.state.st !== 'idle');
-  const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login');
+  const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login, .wl');
   let el = document.getElementById('m-tvbar');
   document.body.classList.toggle('has-tvbar', show);
   if (!show) { if (el) el.remove(); return; }
@@ -3181,7 +3181,7 @@ try { CapApp.addListener('backButton', () => { if (!goBack()) CapApp.exitApp(); 
 
 // Modo TV: qual tela está aberta (para lembrar o foco de cada uma) e onde o foco começa.
 function tvScreen() {
-  if (document.querySelector('.m-login, .tvq')) return 'login:' + (state.onboard || [state.loginStep, state.loginVia, state.loginKind].join('.'));
+  if (document.querySelector('.m-login, .wl, .tvq')) return 'login:' + (state.onboard || [state.loginStep, state.loginVia, state.loginKind].join('.'));
   if (state.setup) return 'setup';
   if (state.playerLesson) return 'player';
   if (state.activeCourse) return 'course:' + state.activeCourse.id;
