@@ -2,6 +2,7 @@ import { TelegramService } from '../../core/telegram.js';
 import { SyncService } from '../../core/sync.js';
 import { MobileStorage } from './adapters/storage.js';
 import { SW_BASE } from './adapters/swbase.js';
+import { createPcSource, isPcId } from './adapters/pc.js';
 import { detectTv } from './ui/tv-focus.js';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
@@ -19,6 +20,13 @@ export function createMobileApi() {
   const listeners = new Set();
   const emit = (ev) => listeners.forEach((fn) => fn(ev));
   tg.on('event', emit);
+  // Vídeos do computador (rede local): só no app Android, que tem o plugin; o navegador não deixa uma página https falar com ele.
+  const link = Capacitor.getPlatform() === 'android' && !detectTv() ? registerPlugin('PcLink') : null;
+  const pc = createPcSource({
+    store, emit,
+    transport: link && (async (q) => { const r = await link.get(q); const bin = atob(r.data); const body = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) body[i] = bin.charCodeAt(i); return { status: r.status, body }; }),
+  });
+  const src = (courseId) => (isPcId(courseId) ? pc : tg);
 
   // Saiu da tela: o Android pode encerrar o app a qualquer momento, então o progresso pendente sobe agora.
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) sync.flush(); });
@@ -61,7 +69,7 @@ export function createMobileApi() {
     // Celular como controle remoto da TV (documentos de estado e de comandos; ver mobile/src/ui/tv-remote.js).
     remoteTvPut: (tvId, data) => sync.remotePut('tv', tvId, data),
     remoteTvGet: (tvId) => sync.remoteGet('tv', tvId),
-    remoteTvList: () => sync.remoteList(),
+    remoteTvList: async () => pc.see(await sync.remoteList()),
     remoteCmdPut: (tvId, data) => sync.remotePut('cmd', tvId, data),
     remoteCmdGet: (tvId) => sync.remoteGet('cmd', tvId),
     remoteWakePut: (data) => sync.remotePut('wake', '', data),
@@ -70,15 +78,16 @@ export function createMobileApi() {
     listSessions: () => tg.listSessions(),
     endSession: (hash) => tg.endSession(hash),
     me: () => tg.me(),
-    listCourses: () => tg.listCourses(),
+    listCourses: async () => [...(await tg.listCourses()), ...pc.listCourses()],
+    pcCourses: () => pc.listCourses(),
     syncStatus: async () => store.data.sync,
     syncSignIn: (email, password, create) => sync.signIn(email, password, !!create),
-    syncSignOut: () => sync.signOut(),
+    syncSignOut: () => { pc.forget(); return sync.signOut(); },
     syncSummary: async () => sync.summary(),
     syncSendVerification: () => sync.sendVerification(),
     syncRefreshVerified: () => sync.refreshVerified(),
     syncChangePassword: (p) => sync.changePassword(p),
-    syncDeleteAccount: () => sync.deleteAccount(),
+    syncDeleteAccount: async () => { const r = await sync.deleteAccount(); pc.forget(); return r; },
     getPhone: async () => store.getSecret('phone') || '',
     setPhone: async (v) => { const p = String(v || '').trim(); if (p) store.setSecret('phone', p); else store.delSecret('phone'); if (sync.signedIn) sync.sync().catch(() => {}); return true; },
     forgetPhone: () => sync.forgetPhone(),
@@ -100,7 +109,7 @@ export function createMobileApi() {
       const out = [];
       for (const [k, v] of Object.entries(store.data.favorites || {})) {
         if (!v.on || !k.startsWith('l:')) continue;
-        const [, cid, lid] = k.split(':');
+        const cut = k.lastIndexOf(':'), cid = k.slice(2, cut), lid = k.slice(cut + 1); // o id do canal pode ter ':' (pc:...)
         const it = ((store.data.lessons[cid] || {}).items || []).find((x) => String(x.id) === lid);
         if (it) out.push({ courseId: cid, id: it.id, title: it.title, at: v.at || 0 });
       }
@@ -124,11 +133,11 @@ export function createMobileApi() {
     },
     setLibrary: async (courseId, on) => tg.setLibrary(courseId, !!on),
     setKind: async (courseId, kind) => tg.setKind(courseId, kind),
-    getLessons: (courseId, refresh, onPartial, shouldStop) => tg.getLessons(courseId, { refresh: !!refresh, onPartial, shouldStop }),
-    getMaterials: (courseId) => tg.getMaterials(courseId),
-    prefetch: (courseId, lessonId) => tg.prefetch(courseId, lessonId),
-    mediaInfo: (courseId, msgId) => tg.getMediaInfo(courseId, msgId),
-    downloadChunks: (courseId, msgId, fromChunk) => tg.downloadChunks(courseId, msgId, fromChunk),
+    getLessons: (courseId, refresh, onPartial, shouldStop) => src(courseId).getLessons(courseId, { refresh: !!refresh, onPartial, shouldStop }),
+    getMaterials: async (courseId) => (isPcId(courseId) ? [] : tg.getMaterials(courseId)),
+    prefetch: async (courseId, lessonId) => (isPcId(courseId) ? true : tg.prefetch(courseId, lessonId)),
+    mediaInfo: (courseId, msgId) => (isPcId(courseId) ? pc.mediaInfo(courseId, msgId) : tg.getMediaInfo(courseId, msgId)),
+    downloadChunks: (courseId, msgId, fromChunk) => src(courseId).downloadChunks(courseId, msgId, fromChunk),
     getProgress: async () => store.getProgress(),
     dismissCourse: async (courseId) => store.dismissCourse(courseId),
     setProgress: async (courseId, lessonId, patch) => store.setProgress(courseId, lessonId, patch),
@@ -168,5 +177,5 @@ export function createMobileApi() {
   };
 
   window.api = api;
-  return { api, store, tg, sync };
+  return { api, store, tg, sync, pc };
 }

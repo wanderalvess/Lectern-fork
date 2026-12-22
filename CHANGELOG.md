@@ -5,6 +5,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.6.0 — em teste
+- **Vídeos do PC no celular**: com a opção ligada em Conta online, as pastas deste computador aparecem no app Android da mesma conta, no mesmo Wi-Fi. Vai tudo direto pela rede local, cifrado; nenhum nome de pasta ou arquivo sobe para a conta.
+
 ### 1.5.0 — 2026-12-22
 - **Vídeos do PC**: pastas do computador viram itens da biblioteca, com tipo (vídeos, filmes, séries, anime, esportes, curso) e subpastas como seções. Tocam no app e vão para a TV.
 - **Celular → PC → TV**: com a mesma conta Lectern, o celular manda este computador tocar em TVs DLNA da rede. Opcional, em Conta online.
@@ -40,7 +43,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
-### 3.5.6 — em teste
+### 3.6.0 — em teste
+- **Vídeos do computador**: as pastas de "Vídeos do PC" (desktop 1.6.0) aparecem na aba Vídeos. Dá para assistir no celular, baixar e mandar para as TVs que o computador atende. Só no app Android; precisa do computador ligado e no mesmo Wi-Fi.
+- **Conta** e **Bibliotecas** em telas estreitas: e-mail e nome inteiros, botões que não espremem o texto; notícias, quadrinhos, fotos e áudio não aparecem mais como "Não é curso".
 - O celular **acorda as TVs** da conta ao abrir: a TV parada, ou ligada ao Lectern do computador (1.5.0), volta a aparecer em "Tocar na TV" em até cerca de meio minuto.
 - Muito menos uso da conta online: a TV parada quase não a consulta, e o progresso sobe no máximo a cada 90 s durante o vídeo e ao sair do app.
 - Excluir a conta também apaga os dados das TVs.

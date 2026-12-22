@@ -18,9 +18,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(handleRangeTest(event.request));
     return;
   }
-  const tgMatch = /^\/sw-video\/(?:v|tg)\/([^/]+)\/(\d+)$/.exec(path);
+  const tgMatch = /^\/sw-video\/(?:v|tg)\/([^/]+)\/([A-Za-z0-9]+)$/.exec(path); // vídeo do computador tem id com letras
   if (tgMatch) {
-    event.respondWith(handleTelegramVideo(event.request, decodeURIComponent(tgMatch[1]), parseInt(tgMatch[2], 10)));
+    event.respondWith(handleTelegramVideo(event.request, decodeURIComponent(tgMatch[1]), decodeURIComponent(tgMatch[1]).startsWith('pc:') ? tgMatch[2] : parseInt(tgMatch[2], 10)));
     return;
   }
   const avatarMatch = /^\/sw-video\/([Aa])\/([^/]+)$/.exec(path);

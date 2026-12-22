@@ -7,6 +7,7 @@ const { createMediaServer } = require('./src/server');
 const { DlnaCast } = require('./src/cast');
 const { CastBridge } = require('./src/cast-bridge');
 const { LocalService, isLocalId } = require('./src/local');
+const { PcShare } = require('./src/pc-share');
 const { DriveService, isDriveId } = require('./src/drive');
 const { Downloads } = require('./src/downloads');
 const { SyncService } = require('./core/sync');
@@ -26,7 +27,7 @@ const { APP_NAME, resolveLang } = require('./renderer/i18n');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, store, tg, sync, drive, local, media, cast, bridge, downloads, mediaBase = '';
+let win, store, tg, sync, drive, local, media, cast, bridge, share, downloads, mediaBase = '';
 
 // Fonte de um curso: Telegram, Google Drive ou pasta deste computador. Só o Telegram usa id numérico de aula.
 const sourceOf = (courseId) => (isLocalId(courseId) ? local : isDriveId(courseId) ? drive : tg);
@@ -112,7 +113,7 @@ async function boot() {
   h('listCourses', listAll);
   h('syncStatus', () => sync.status());
   h('syncSignIn', (email, password, create) => sync.signIn(email, password, !!create));
-  h('syncSignOut', () => sync.signOut());
+  h('syncSignOut', async () => { const r = await sync.signOut(); if (share) share.check(); return r; });
   h('syncSummary', () => sync.summary());
   h('syncSendVerification', () => sync.sendVerification());
   h('syncRefreshVerified', () => sync.refreshVerified());
@@ -173,7 +174,7 @@ async function boot() {
   h('setProgress', (courseId, lessonId, patch) => store.setProgress(courseId, lessonId, patch));
   h('getNote', (courseId, lessonId) => store.getNote(courseId, lessonId));
   h('setNote', (courseId, lessonId, text) => store.setNote(courseId, lessonId, text));
-  h('setSettings', (patch) => store.setSettings(patch));
+  h('setSettings', (patch) => { const s = store.setSettings(patch); if (share && patch && 'pcShare' in patch) share.check(); return s; });
   // Aviso de versão nova: o mesmo version.json do celular traz o campo `desktop` com a versão do instalador.
   h('appVersion', () => app.getVersion());
   h('checkUpdate', async () => {
@@ -225,7 +226,14 @@ async function boot() {
     return true;
   });
   // Celular -> este computador -> TV: opcional, ligada em Conta online.
-  let awake = null;
+  // O computador não suspende enquanto toca na TV ou um celular assiste (cada um pede e solta o seu).
+  const keepAwake = () => {
+    let id = null;
+    return (on) => {
+      if (on && id == null) id = powerSaveBlocker.start('prevent-app-suspension');
+      else if (!on && id != null) { powerSaveBlocker.stop(id); id = null; }
+    };
+  };
   bridge = new CastBridge({
     cast, sync, playOn: playOnTv, send,
     enabled: () => !!store.data.settings.tvBridge && sync.signedIn,
@@ -239,12 +247,12 @@ async function boot() {
     saveProgress: (c, l, patch) => { store.setProgress(c, l, patch); send({ type: 'bridge-progress', courseId: c, lessonId: l, patch }); },
     autoNext: () => !!store.data.settings.autoNext,
     closeMedia: () => media.stopLan(),
-    onActive: (on) => {
-      if (on && awake == null) awake = powerSaveBlocker.start('prevent-app-suspension');
-      else if (!on && awake != null) { powerSaveBlocker.stop(awake); awake = null; }
-    },
+    onActive: keepAwake(),
   });
   bridge.start();
+  // Pastas deste computador no celular: opcional, ligada em Conta online.
+  share = new PcShare({ local, store, sync, enabled: () => !!store.data.settings.pcShare && sync.signedIn, onActive: keepAwake() });
+  share.start();
   // TMDB (capa, nota, sinopse dos filmes): a chave é a da conta Lectern. Só caminhos de leitura de busca/gêneros.
   h('tmdbHas', () => !!store.getSecret('tmdb'));
   h('tmdbSetKey', (k) => { const v = String(k || '').trim(); if (v) store.setSecret('tmdb', v); else store.delSecret('tmdb'); if (sync.signedIn) sync.sync().catch(() => {}); return !!v; });
@@ -291,6 +299,7 @@ app.on('before-quit', (e) => {
     Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 3000))]).then(() => app.quit());
     return;
   }
+  try { share && share.stop(); } catch {}
   try { media && media.stop(); } catch {}
 });
 app.on('window-all-closed', () => app.quit());

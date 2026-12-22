@@ -132,6 +132,26 @@ function fakePdf(pages) {
   out += ['trailer', '<< /Size ' + objs.length + ' /Root 1 0 R >>', 'startxref', String(x), '%%EOF'].join(NL);
   return new TextEncoder().encode(out);
 }
+// `?pc=<JSON em base64 do registro que o computador publica>`: fala com um PcShare de verdade (src/pc-share.js), pelo mesmo
+// caminho do app: fonte da rede local + Service Worker. O navegador precisa aceitar pedidos a outra origem (janela de teste).
+// `?pc` sozinho: uma pasta de exemplo com o computador desligado.
+let pcSource = null;
+const PC = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('pc') : null;
+if (PC != null) {
+  const [{ createPcSource }, { attachMediaBridge }] = await Promise.all([import('../src/adapters/pc.js'), import('../src/adapters/media.js')]);
+  const pcs = PC ? {} : { x: { ips: ['127.0.0.1'], port: 9, key: 'a'.repeat(64), name: 'PC-DA-SALA', courses: [{ id: 'pc:ex', title: 'Vídeos antigos da família e viagens', kind: 'video', count: 3 }] } };
+  const cached = PC ? {} : { 'pc:ex': { items: ['1 Praia', '2 Serra', '3 Aniversário'].map((title, i) => ({ id: 'ab' + i, courseId: 'pc:ex', title, section: i ? 'Viagens' : '', size: 2e8, date: 1.3e9 + i, order: i, duration: 0, mime: 'video/mp4' })) } };
+  pcSource = createPcSource({
+    store: { data: { pcs, lessons: cached, hidden: {} }, save() {} }, emit: (ev) => emit(ev),
+    transport: async ({ host, port, path }) => { const r = await fetch(`http://${host}:${port}${path}`); return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) }; },
+  });
+  if (PC) {
+    await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+    attachMediaBridge(null, pcSource);
+    setTimeout(() => pcSource.see([{ id: 'x', share: true, pc: JSON.parse(atob(PC)) }]), 1500);
+  }
+}
+const ofPc = (cid) => pcSource && String(cid).startsWith('pc:');
 const comicProg = {};
 const favs = {};
 const comics = [
@@ -156,8 +176,9 @@ window.api = {
   me: async () => ({ name: 'Wanderson Alves', username: 'wander_alvess' }),
   getPhone: async () => '',
   // Downloads de exemplo: 3 MB em pedaços de 512 KB, ~1 s por pedaço.
-  mediaInfo: async () => ({ size: 3 * 1024 * 1024, mime: 'video/mp4' }),
+  mediaInfo: async (cid, id) => (ofPc(cid) ? pcSource.mediaInfo(cid, id) : { size: 3 * 1024 * 1024, mime: 'video/mp4' }),
   downloadChunks: async function* (cid, id, from = 0) {
+    if (ofPc(cid)) { yield* pcSource.downloadChunks(cid, id, from); return; }
     const size = 3 * 1024 * 1024, CH = 512 * 1024;
     for (let i = from; i * CH < size; i++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -171,12 +192,13 @@ window.api = {
     return { items, nextOffset: items[items.length - 1].id, done: start >= 12 };
   },
   getFeedPhoto: async () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 640, 360); gr.addColorStop(0, '#4251DD'); gr.addColorStop(1, '#0B0C10'); g.fillStyle = gr; g.fillRect(0, 0, 640, 360); const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); return new Uint8Array(await b.arrayBuffer()); },
-  listCourses: async () => courses,
+  listCourses: async () => [...courses, ...(pcSource ? pcSource.listCourses() : [])],
+  pcCourses: () => (pcSource ? pcSource.listCourses() : []),
   getProgress: async () => ({
     progress: { 1: { 10: { pos: 300, dur: 600 }, 11: { pos: 600, dur: 600, done: true } }, 3: { 1: { pos: 100, dur: 1300 } } },
     last: { courseId: '1', lessonId: '12', updated: Date.now() }, dismissed: {},
   }),
-  getLessons: async () => lessons,
+  getLessons: async (cid) => (ofPc(cid) ? pcSource.getLessons(cid) : lessons),
   getMaterials: async () => [],
   setSettings: async (p) => Object.assign(settings, p),
   syncStatus: async () => sync, syncNow: noop, syncSignOut: noop, syncResetPassword: noop,

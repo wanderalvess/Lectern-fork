@@ -22,6 +22,8 @@ let running = null; // chave do item baixando agora
 let saveT = null;
 let waitT = null;
 
+// Vídeo do computador (canal "pc:...") tem id de texto; o do Telegram é número.
+const idOf = (cid, v) => (String(cid).startsWith('pc:') ? String(v) : Number(v));
 export const dlKey = (cid, id) => cid + ':' + id;
 export const dlSupported = () => !!B();
 export const dlGet = (cid, id) => idx[dlKey(cid, id)] || null;
@@ -169,7 +171,7 @@ export function dlButton(it) {
 
 function paintButtons() {
   document.querySelectorAll('[data-dl-mid]').forEach((el) => {
-    const s = btnState(dlGet(el.dataset.dlCid, Number(el.dataset.dlMid)));
+    const s = btnState(dlGet(el.dataset.dlCid, idOf(el.dataset.dlCid, el.dataset.dlMid)));
     el.className = 'm-icon-btn m-dl-btn ' + s.cls;
     el.setAttribute('aria-label', s.label); el.title = s.label;
     if (el.innerHTML !== s.inner) el.innerHTML = s.inner;
@@ -201,7 +203,7 @@ export function dlUiSetup(t) {
     if (!el) return;
     ev.stopPropagation(); ev.preventDefault();
     const d = el.dataset;
-    const it = { cid: d.dlCid, id: Number(d.dlMid), kind: d.dlKind, title: d.dlTitle, course: d.dlCourse, size: Number(d.dlSize) || 0 };
+    const it = { cid: d.dlCid, id: idOf(d.dlCid, d.dlMid), kind: d.dlKind, title: d.dlTitle, course: d.dlCourse, size: Number(d.dlSize) || 0 };
     const e = dlGet(it.cid, it.id);
     const k = dlKey(it.cid, it.id);
     if (!e) dlRequest([it]);

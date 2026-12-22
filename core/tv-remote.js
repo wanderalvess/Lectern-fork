@@ -4,6 +4,7 @@
 //
 // Dois documentos por TV (o id da TV é fixo, guardado nela):
 //   estado   (a TV escreve, o celular lê):  { name, beat, at, state, ack, off? }
+//             Na TV atendida por um computador, `via` é o id do registro dele (src/pc-share.js).
 //   comandos (o celular escreve, a TV lê):  { cmds: [{ n, t, a }] }  — só os últimos KEEP
 // Ficam dentro da conta Lectern (users/{uid}/tvs/{id} e users/{uid}/tvcmd/{id}): TV e celular precisam da mesma conta.
 
@@ -142,7 +143,7 @@ function trackPresence(seen, docs, now, ttl = PRESENCE_TTL) {
     const prev = (seen || {})[d.id];
     const e = seeTv(prev, d, now);
     out[d.id] = e;
-    if (isAlive(e, d, now, ttl)) alive.push({ id: d.id, name: String(d.name || 'TV').slice(0, 60), state: cleanState(d.state), ack: Number(d.ack) || 0, beat: e.beat, seenAt: e.seenAt, fresh: e !== prev });
+    if (isAlive(e, d, now, ttl)) alive.push({ id: d.id, name: String(d.name || 'TV').slice(0, 60), state: cleanState(d.state), ack: Number(d.ack) || 0, via: String(d.via || ''), beat: e.beat, seenAt: e.seenAt, fresh: e !== prev });
   }
   return { seen: out, alive };
 }
