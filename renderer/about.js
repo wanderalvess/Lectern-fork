@@ -4,6 +4,11 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['PC 1.5.0', 'Vídeos do PC e celular na TV', [
+      'Vídeos do PC: escolha pastas deste computador, dê um tipo a cada uma e assista aqui ou na TV.',
+      'Celular como controle de TVs de outras marcas: ele manda este computador tocar na TV (DLNA). Ligue em Conta online.',
+      'O progresso também é enviado para a conta ao fechar o app.',
+    ]],
     ['3.5.0', 'Offline, favoritos e Sobre', [
       'Download para assistir offline também no navegador (Chrome, Edge e Android) e no computador, com tela de armazenamento.',
       'Desktop: favoritos, entrar com a conta Lectern no primeiro uso, filmes e séries com capa, nota e filtros, quadrinhos e livros abrindo de novo.',
@@ -32,6 +37,11 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['PC 1.5.0', 'PC videos and phone to TV', [
+      'PC videos: choose folders on this computer, give each one a type and watch here or on the TV.',
+      'Phone as a remote for TVs of other brands: it tells this computer to play on the TV (DLNA). Turn it on in Online account.',
+      'Progress is also sent to your account when you close the app.',
+    ]],
     ['3.5.0', 'Offline, favorites and About', [
       'Download to watch offline also in the browser (Chrome, Edge and Android) and on the computer, with a storage screen.',
       'Desktop: favorites, sign in with your Lectern account on first run, movies and series with poster, rating and filters, comics and books open again.',
@@ -60,6 +70,11 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['PC 1.5.0', 'Videos del PC y móvil en la TV', [
+      'Videos del PC: elige carpetas de este equipo, asigna un tipo a cada una y míralas aquí o en la TV.',
+      'Móvil como control de TVs de otras marcas: le pide a este equipo que reproduzca en la TV (DLNA). Actívalo en Cuenta en línea.',
+      'El progreso también se envía a tu cuenta al cerrar la app.',
+    ]],
     ['3.5.0', 'Sin conexión, favoritos y Acerca de', [
       'Descarga para ver sin conexión también en el navegador (Chrome, Edge y Android) y en el computador, con pantalla de almacenamiento.',
       'Escritorio: favoritos, entrar con la cuenta Lectern en el primer uso, películas y series con portada, nota y filtros, cómics y libros se abren de nuevo.',

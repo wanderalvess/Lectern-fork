@@ -5,6 +5,12 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.5.0 — 2026-12-22
+- **Vídeos do PC**: pastas do computador viram itens da biblioteca, com tipo (vídeos, filmes, séries, anime, esportes, curso) e subpastas como seções. Tocam no app e vão para a TV.
+- **Celular → PC → TV**: com a mesma conta Lectern, o celular manda este computador tocar em TVs DLNA da rede. Opcional, em Conta online.
+- Muito menos uso da conta online: progresso sincroniza no máximo a cada 90 s durante o vídeo e ao fechar o app.
+- Excluir a conta também apaga os dados das TVs.
+
 ### 1.4.0 — 2026-12-21
 - **Favoritos** no menu lateral, com canais e aulas favoritas.
 - Primeiro uso com **conta Lectern**: traz API ID/Hash e telefone da nuvem.

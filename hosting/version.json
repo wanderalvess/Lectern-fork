@@ -4,9 +4,9 @@
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
     "notes": "Telas mais compactas no celular: capa do canal e destaque de Vídeos menores, sem a linha de gêneros repetida, títulos da lista com mais espaço e faixa da TV que não cobre o fim da lista.",
     "desktop": {
-        "version": "1.4.0",
-        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.4.0",
-        "notes": "Favoritos, entrar com a conta Lectern, filmes e séries com TMDB e filtros, downloads offline e tela Sobre."
+        "version": "1.5.0",
+        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.5.0",
+        "notes": "Vídeos do PC: pastas do computador na biblioteca, para ver aqui ou na TV. O celular manda este computador tocar em TVs de outras marcas (DLNA)."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
     "sha256": "73abf1b629eeb1bc6f2ead46726317c7f729b30386c559e80c33d3644a41f590"

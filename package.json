@@ -1,13 +1,14 @@
 {
   "name": "lectern",
   "productName": "Lectern",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Turn Telegram channels and Google Drive folders into a clean, distraction-free course player.",
   "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/run.js",
+    "test": "node test/run.js && node test/pc-tv.js && node test/quota.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-lectern \"node test/rules.js\"",
     "dist": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux"
