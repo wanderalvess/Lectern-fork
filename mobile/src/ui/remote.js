@@ -84,6 +84,7 @@ export function startTvHost({ api, tvId, name, enabled, getState, onCommand, now
 // ---------------- celular ----------------
 // `onChange(kind)`: 'list' quando entra ou sai uma TV; 'state' quando o estado de alguma muda.
 export function createRemoteClient({ api, onChange, now = Date.now }) {
+  let searching = false; // só a busca pedida procura de perto numa conta que nunca teve TV
   let seen = {}, tvs = [], timer = null, watchT = null, started = false, wokeAt = 0, openedAt = 0, sentAt = 0;
   const out = {}, lastOut = {};
   const emit = (kind) => { try { onChange && onChange(kind); } catch (e) { console.warn(e); } };
@@ -104,7 +105,7 @@ export function createRemoteClient({ api, onChange, now = Date.now }) {
     return tvs;
   }
   // Alguma TV ligada: 25 s. Acabou de abrir e há TV dormindo: 8 s, até ela responder. Conta sem TV ligada: 2 min.
-  const nextIn = () => (tvs.length ? 25000 : Object.keys(seen).length && now() - openedAt < 60000 ? 8000 : 120000);
+  const nextIn = () => (tvs.length ? 25000 : (Object.keys(seen).length || searching) && now() - openedAt < 60000 ? 5000 : 120000);
   async function refreshOne(id) {
     const tv = tvs.find((x) => x.id === id);
     if (!tv) return refresh();
@@ -128,6 +129,8 @@ export function createRemoteClient({ api, onChange, now = Date.now }) {
     tvs: () => tvs,
     get: (id) => tvs.find((x) => x.id === id) || null,
     refresh,
+    // A pessoa está esperando uma TV: acorda as da conta e olha de perto por 1 min.
+    search() { openedAt = now(); searching = true; return refresh().finally(schedule); },
     start() {
       if (started) return;
       started = true; openedAt = now();
