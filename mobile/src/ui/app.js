@@ -170,7 +170,18 @@ async function offlineStart() {
   render();
   const back = () => { if (state.offline && !state.offlineTrying) offlineRecover(true); };
   window.addEventListener('online', back);
+  // Também tenta sozinho, cada vez mais espaçado (a internet pode estar boa e só o Telegram fora do ar).
+  let wait = 10000;
+  const again = () => setTimeout(async () => {
+    if (!state.offline) return;
+    if (!state.playerLesson && !document.hidden && !state.offlineTrying) { await offlineRecover(true); wait = Math.min(wait * 1.5, 60000); }
+    if (state.offline) again();
+  }, wait);
+  again();
 }
+// Falhou ao abrir: só pede o telefone se não há sessão ou se o Telegram disse que ela acabou.
+const sessionLost = async () => { const st = await api.state(); return !st.hasSession || st.auth === 'ended'; };
+function offlineToLogin() { state.offline = false; state.activeCourse = null; state.playerLesson = null; startTgLogin(); }
 
 async function offlineRecover(manual) {
   if (!state.offline || state.offlineTrying) return;
@@ -178,7 +189,7 @@ async function offlineRecover(manual) {
   if (!state.playerLesson) renderOffline();
   try {
     const ok = manual ? await Promise.race([api.init(), new Promise((r) => setTimeout(() => r(false), 12000))]) : true; // sem internet o init nunca responde: solta o botão
-    if (!ok) return;
+    if (!ok) { if (!state.playerLesson && await sessionLost()) offlineToLogin(); return; }
     if (state.playerLesson && !manual) { state.offlineTrying = false; return; } // assistindo: não interrompe; "Tentar de novo" na volta
     state.offline = false;
     state.activeCourse = null; state.playerLesson = null;
@@ -197,6 +208,7 @@ function renderOffline() {
       <h1 class="m-title">${t('m.off.title')}</h1>
       <p class="m-muted">${t('m.off.hint')}</p>
       <button class="m-btn" id="off-retry" ${state.offlineTrying ? 'disabled' : ''}>${state.offlineTrying ? t('m.off.connecting') : t('m.off.retry')}</button>
+      <button class="m-link" id="off-login" style="display:block;margin-top:12px">${t('m.off.login')}</button>
       ${items.length ? '' : `<p class="m-muted" style="margin-top:20px">${t('m.off.empty')}</p>`}
       ${[...byCourse.entries()].map(([cid, g]) => `<div class="m-dl-head" style="margin-top:22px">${esc(g.title)}</div>` + g.list.map((e) => `
         <button class="m-card" data-off-play="${esc(cid)}:${e.id}" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;margin-top:8px;border:1px solid var(--border,#2a2f3a);border-radius:14px;background:var(--surface,#14161c);color:inherit;font:inherit">
@@ -206,6 +218,7 @@ function renderOffline() {
     </div>`;
   const rb = document.getElementById('off-retry');
   if (rb) rb.onclick = () => offlineRecover(true);
+  document.getElementById('off-login').onclick = async () => { if (!confirm(t('m.off.loginQ'))) return; await api.forgetSession(); offlineToLogin(); };
   root.querySelectorAll('[data-off-play]').forEach((el) => {
     el.onclick = () => {
       const k = el.dataset.offPlay, cut = k.lastIndexOf(':'), cid = k.slice(0, cut), id = k.slice(cut + 1);
@@ -243,7 +256,7 @@ async function boot() {
   const first = await Promise.race([initP, new Promise((r) => setTimeout(() => r('slow'), navigator.onLine === false ? 1200 : 12000))]);
   if (first === 'slow') {
     await offlineStart();
-    initP.then((ok2) => { if (ok2 && state.offline) offlineRecover(); }).catch(() => {});
+    initP.then(async (ok2) => { if (!state.offline) return; if (ok2) offlineRecover(); else if (!state.playerLesson && !state.offlineTrying && await sessionLost()) offlineToLogin(); }).catch(() => {});
     return;
   }
   const ok = first;
@@ -252,7 +265,8 @@ async function boot() {
     if (setupPending()) startSetup(false); // fechou o app no meio do primeiro acesso: retoma
     render();
     checkUpdate().then((u) => { if (u && !state.update) { state.update = u; if (state.tab === 'home' && !state.activeCourse && !state.playerLesson) render(); } });
-  } else startTgLogin();
+  } else if (await sessionLost()) startTgLogin();
+  else await offlineStart(); // a sessão continua salva: faltou só falar com o Telegram
 }
 
 // Depois das chaves vem o login do Telegram: na TV começa pelo QR (o celular aprova); no celular, pelo número.

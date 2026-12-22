@@ -5,6 +5,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.6.1 — em teste
+- O login do Telegram só é pedido quando a sessão acabou de verdade; se a conexão falhar ao abrir, o app tenta de novo sozinho.
+
 ### 1.6.0 — 2026-12-22
 - **Vídeos do PC no celular**: com a opção ligada em Conta online, as pastas deste computador aparecem no app Android da mesma conta, no mesmo Wi-Fi. Vai tudo direto pela rede local, cifrado; nenhum nome de pasta ou arquivo sobe para a conta.
 
@@ -42,6 +45,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 - Primeira versão do instalador para Windows.
 
 ## Celular (Android)
+
+### 3.6.1 — em teste
+- O app não pede mais o telefone quando só a conexão com o Telegram falha ao abrir: mostra "Sem conexão", tenta de novo sozinho e entra com a sessão salva.
 
 ### 3.6.0 — 2026-12-22
 - **Vídeos do computador**: as pastas de "Vídeos do PC" (desktop 1.6.0) aparecem na aba Vídeos. Dá para assistir no celular, baixar e mandar para as TVs que o computador atende. Só no app Android; precisa do computador ligado e no mesmo Wi-Fi.

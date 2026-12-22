@@ -36,6 +36,7 @@ export function createMobileApi() {
       base: SW_BASE,
       hasCredentials: !!(store.getSecret('apiId') && store.getSecret('apiHash')),
       hasSession: !!store.getSecret('session'),
+      auth: tg.auth,
       settings: store.data.settings,
       sync: store.data.sync,
       library: store.data.library,
@@ -60,6 +61,7 @@ export function createMobileApi() {
     login: () => tg.login(),
     submit: async (kind, value) => tg.submit(kind, value),
     logout: () => tg.logout(),
+    forgetSession: () => tg.forgetSession(),
     // Login por QR: a TV mostra (qrLogin*), o celular aprova (acceptLoginToken) e lista/encerra as sessões.
     qrLoginStart: () => { tg.qrLogin().then((done) => { if (done) sync.pairClear().catch(() => {}); }); return true; },
     qrLoginStop: async () => { tg.qrLoginStop(); if (sync.signedIn) sync.pairClear().catch(() => {}); },

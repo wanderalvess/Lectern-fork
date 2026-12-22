@@ -51,6 +51,9 @@ function limiter(max) {
   return (fn, high = false) => new Promise((res, rej) => { queue[high ? 'unshift' : 'push']({ fn, res, rej }); next(); });
 }
 
+// O Telegram respondeu que esta sessão não vale mais. Queda de rede, espera (FLOOD) e erro do servidor não entram aqui.
+const sessionEnded = (e) => !!e && (Number(e.code) === 401 || /AUTH_KEY_(UNREGISTERED|INVALID|DUPLICATED|PERM_EMPTY)|SESSION_(REVOKED|EXPIRED)|USER_DEACTIVATED|API_ID_INVALID/.test(e.errorMessage || e.message || ''));
+
 class TelegramService extends Emitter {
   constructor({ store, thumbCache, maxParallel = 8, ahead = AHEAD, senders = 0, patchMdat = false, device = '' }) {
     super();
@@ -81,6 +84,7 @@ class TelegramService extends Emitter {
     this._indexing = false;
     this._busyUntil = 0;
     this.loggedIn = false;
+    this.auth = ''; // última abertura: 'ok' | 'ended' (o Telegram recusou a sessão) | 'unreachable' (não deu para perguntar)
   }
 
   // Messages follow the language chosen in the app.
@@ -113,18 +117,39 @@ class TelegramService extends Emitter {
     });
   }
 
+  // Devolve se dá para usar o Telegram agora. `false` com auth 'unreachable' não é falta de login: a sessão continua
+  // salva e basta tentar de novo. (checkAuthorization da biblioteca responde `false` para qualquer erro.)
   async init() {
+    this.auth = '';
     if (!this.hasCredentials()) return false;
-    this.client = this._newClient();
-    this.client.setLogLevel && this.client.setLogLevel('none');
+    const old = this.client;
+    const client = (this.client = this._newClient());
+    if (old) { try { Promise.resolve(old.disconnect()).catch(() => {}); } catch {} }
+    client.setLogLevel && client.setLogLevel('none');
     if (!this.store.getSecret('session')) return false;
+    let auth;
     try {
-      await this.client.connect();
-      this.loggedIn = await this.client.checkAuthorization();
+      await client.connect();
+      await client.invoke(new (require('telegram').Api.updates.GetState)());
+      auth = 'ok';
     } catch (e) {
-      this.loggedIn = false;
+      auth = sessionEnded(e) ? 'ended' : 'unreachable';
     }
+    if (this.client !== client) return this.loggedIn; // outra tentativa começou depois desta
+    this.auth = auth;
+    this.loggedIn = auth === 'ok';
     return this.loggedIn;
+  }
+
+  // A pessoa preferiu entrar de novo em vez de esperar a conexão: esquece a sessão só neste aparelho.
+  async forgetSession() {
+    const old = this.client;
+    this.client = null;
+    this.loggedIn = false;
+    this.auth = '';
+    this.store.delSecret('session');
+    if (old) { try { Promise.resolve(old.disconnect()).catch(() => {}); } catch {} }
+    return true;
   }
 
   // ---------- login (telefone -> código -> senha 2FA opcional)

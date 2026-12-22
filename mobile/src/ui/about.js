@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.1', 'Login do Telegram', [
+      'Se a conexão falhar ao abrir, o app tenta de novo sozinho em vez de pedir o telefone outra vez.',
+    ]],
     ['3.6.0', 'Vídeos do computador no celular', [
       'As pastas de "Vídeos do PC" aparecem na aba Vídeos (app Android): assista no celular, baixe ou mande para a TV. Ligue a opção em Conta online no Lectern do computador (versão 1.6.0) e use o mesmo Wi-Fi.',
       'Boas-vindas e login novos, com botão Voltar e campos com nome.',
@@ -59,6 +62,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.1', 'Telegram sign-in', [
+      'If the connection fails on startup, the app retries by itself instead of asking for your phone number again.',
+    ]],
     ['3.6.0', 'Computer videos on your phone', [
       'The "PC videos" folders show up in the Videos tab (Android app): watch on the phone, download or send to the TV. Turn on the option in Online account in Lectern on the computer (version 1.6.0) and use the same Wi-Fi.',
       'New welcome and sign-in screens, with a Back button and labeled fields.',
@@ -114,6 +120,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.1', 'Inicio de sesión de Telegram', [
+      'Si la conexión falla al abrir, la app vuelve a intentarlo sola en vez de pedir el teléfono otra vez.',
+    ]],
     ['3.6.0', 'Videos del equipo en el móvil', [
       'Las carpetas de "Videos del PC" aparecen en la pestaña Videos (app Android): mira en el móvil, descarga o envía a la TV. Activa la opción en Cuenta en línea en Lectern del equipo (versión 1.6.0) y usa la misma red Wi-Fi.',
       'Bienvenida e inicio de sesión nuevos, con botón Volver y campos con nombre.',

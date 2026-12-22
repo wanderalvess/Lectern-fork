@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   login: () => call('login'),
   submit: (kind, value) => call('submit', kind, value),
   logout: () => call('logout'),
+  forgetSession: () => call('forgetSession'),
   me: () => call('me'),
   listCourses: () => call('listCourses'),
   syncStatus: () => call('syncStatus'),

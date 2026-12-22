@@ -204,10 +204,28 @@ async function boot() {
   applyStatic();
   $('#optGroups').checked = !!st.settings.includeGroups;
   if (!st.hasCredentials) return show('screen-setup');
-  const ok = await api.init();
-  if (ok) return enterApp();
-  startLogin();
+  return openTelegram();
 }
+
+// Abre com a sessão salva. Só pede o telefone se não há sessão ou se o Telegram disse que ela acabou; se foi a conexão
+// que falhou, espera e tenta de novo sozinho.
+let tgTry = 0, tgTimer = null;
+async function openTelegram(wait = 10000) {
+  const run = ++tgTry;
+  clearTimeout(tgTimer);
+  const p = api.init();
+  const first = await Promise.race([p, new Promise((r) => setTimeout(() => r('slow'), 20000))]);
+  if (run !== tgTry) return;
+  if (first === true) return enterApp();
+  if (first !== 'slow' && (await api.state()).auth !== 'unreachable') return startLogin();
+  show('screen-login');
+  paneLogin('loginOffline');
+  $('#btnRetryTg').disabled = false;
+  if (first === 'slow') p.then((ok) => { if (ok && run === tgTry) { tgTry++; clearTimeout(tgTimer); enterApp(); } }).catch(() => {});
+  tgTimer = setTimeout(() => openTelegram(Math.min(wait * 1.5, 60000)), wait);
+}
+$('#btnRetryTg').onclick = () => { $('#btnRetryTg').disabled = true; openTelegram(); };
+$('#btnRelogin').onclick = async () => { if (!confirm(t('login.againQ'))) return; tgTry++; clearTimeout(tgTimer); await api.forgetSession(); startLogin(); };
 
 function startLogin() {
   show('screen-login');
@@ -217,7 +235,7 @@ function startLogin() {
   api.login();
 }
 function paneLogin(id) {
-  ['loginPhone', 'loginCode', 'loginPassword', 'loginWait'].forEach((p) => $('#' + p).classList.toggle('hidden', p !== id));
+  ['loginPhone', 'loginCode', 'loginPassword', 'loginWait', 'loginOffline'].forEach((p) => $('#' + p).classList.toggle('hidden', p !== id));
   const inp = $('#' + id + ' input'); if (inp) setTimeout(() => inp.focus(), 50);
 }
 
@@ -326,15 +344,14 @@ async function acctSignIn() {
     const s = await api.state();
     state.settings = s.settings;
     if (!s.hasCredentials) { $('#setupErr').textContent = ''; $('#setupAccNote').textContent = t('setup.accNoKeys'); show('screen-setup'); return; }
-    if (await api.init()) return enterApp();
-    startLogin(); // o telefone salvo na conta já vem preenchido
+    await openTelegram(); // no login, o telefone salvo na conta já vem preenchido
   } catch (e) {
     $('#aErr').textContent = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(e.message) ? t('setup.accBad') : t('acc.err', { msg: e.message });
   } finally { btn.disabled = false; }
 }
 $('#btnAcctGo').onclick = acctSignIn;
 $$('#screen-acct input').forEach((i) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') acctSignIn(); }));
-$('#btnResetCreds').onclick = () => show('screen-setup');
+$('#btnResetCreds').onclick = () => { tgTry++; clearTimeout(tgTimer); show('screen-setup'); };
 $$('[data-submit]').forEach((b) => b.onclick = () => {
   const kind = b.dataset.submit;
   const el = $(kind === 'phone' ? '#phone' : kind === 'code' ? '#code' : '#password');

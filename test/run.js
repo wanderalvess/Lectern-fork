@@ -680,6 +680,40 @@ function get(url, headers = {}) {
     } finally { global.fetch = realFetch; }
   });
 
+  await ok('telegram: falha de conexão ao abrir não vira pedido de login; só sessão recusada', async () => {
+    const { MemoryStorage } = require('../core/storage');
+    const { TelegramService } = require('../core/telegram');
+    const mk = (invoke, connect = async () => true) => {
+      const store = new MemoryStorage();
+      store.setSecret('apiId', 1); store.setSecret('apiHash', '0'.repeat(32)); store.setSecret('session', 'x');
+      const tg = new TelegramService({ store });
+      tg._newClient = () => ({ connect, invoke, disconnect: async () => {} });
+      return { tg, store };
+    };
+    const rpc = (code, errorMessage) => async () => { throw Object.assign(new Error(errorMessage), { code, errorMessage }); };
+    const run = async (...a) => { const { tg, store } = mk(...a); const ok = await tg.init(); assert.strictEqual(ok, tg.loggedIn); assert.strictEqual(store.getSecret('session'), 'x'); return tg.auth; };
+    assert.strictEqual(await run(async () => ({})), 'ok');
+    assert.strictEqual(await run(async () => { throw new Error('Cannot send requests while disconnected'); }), 'unreachable');
+    assert.strictEqual(await run(async () => ({}), async () => { throw new Error('ECONNRESET'); }), 'unreachable');
+    assert.strictEqual(await run(rpc(420, 'FLOOD_WAIT_30')), 'unreachable');
+    assert.strictEqual(await run(rpc(500, 'RPC_CALL_FAIL')), 'unreachable');
+    for (const [c, m] of [[401, 'AUTH_KEY_UNREGISTERED'], [401, 'SESSION_REVOKED'], [406, 'AUTH_KEY_DUPLICATED'], [400, 'API_ID_INVALID']]) assert.strictEqual(await run(rpc(c, m)), 'ended', m);
+
+    // a rede volta: a próxima tentativa entra; uma tentativa velha que termina depois não desfaz a nova
+    let fail; const { tg, store } = mk(null); let n = 0;
+    tg._newClient = () => (++n === 1 ? { connect: () => new Promise((_, no) => { fail = no; }), disconnect: async () => {} } : { connect: async () => true, invoke: async () => ({}), disconnect: async () => {} });
+    const old = tg.init();
+    assert.strictEqual(await tg.init(), true);
+    fail(new Error('TIMEOUT')); await old;
+    assert.strictEqual(tg.auth, 'ok'); assert.strictEqual(tg.loggedIn, true);
+
+    // entrar de novo por escolha: apaga só a sessão
+    await tg.forgetSession();
+    assert.strictEqual(store.getSecret('session'), null);
+    assert.ok(tg.hasCredentials());
+    assert.strictEqual(await tg.init(), false); assert.strictEqual(tg.auth, '');
+  });
+
   await ok('conta: trocar senha, confirmar e-mail, excluir conta e validar telefone', async () => {
     const { SyncService, normalizePhone } = require('../core/sync');
     assert.strictEqual(normalizePhone('+55 (11) 99999-0000'), '+5511999990000');

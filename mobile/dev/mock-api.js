@@ -64,6 +64,9 @@ function applyKind(id, kind) {
   return kind;
 }
 let emit = () => {};
+// `?notg=2`: as 2 primeiras tentativas de falar com o Telegram falham (sessão salva). `?notg=ended`: sessão encerrada.
+let NOTG = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('notg') : null;
+if (NOTG && NOTG !== 'ended') NOTG = Number(NOTG);
 let qrT = null, pair = null, tvs = [];
 let logged = !FRESH;
 const lessons = Array.from({ length: 12 }, (_, i) => ({
@@ -169,8 +172,9 @@ window.api = {
   setFavorite: async (k, on) => { if (on) favs[k] = 1; else delete favs[k]; return true; },
   getComicProgress: async () => comicProg,
   setComicPage: async (cid, id, page) => { comicProg[String(id)] = { page, at: Date.now() }; return true; },
-  state: async () => ({ base: '/sw-video', hasCredentials: logged, hasSession: true, settings, sync, library: {} }),
-  init: async () => true,
+  state: async () => ({ base: '/sw-video', hasCredentials: logged, hasSession: true, auth: NOTG === 'ended' ? 'ended' : NOTG ? 'unreachable' : 'ok', settings, sync, library: {} }),
+  init: async () => { if (NOTG === 'ended') return false; if (!NOTG) return true; NOTG = NOTG > 1 ? NOTG - 1 : 0; return false; },
+  forgetSession: async () => { NOTG = 'ended'; return true; },
   syncSummary: async () => ({ courses: 0, comics: 0 }),
   syncRefreshVerified: async () => false,
   me: async () => ({ name: 'Wanderson Alves', username: 'wander_alvess' }),

@@ -93,6 +93,7 @@ async function boot() {
   h('state', async () => ({
     hasCredentials: tg.hasCredentials(),
     loggedIn: tg.loggedIn,
+    auth: tg.auth,
     base: mediaBase,
     settings: store.data.settings,
     encrypted: safeStorage.isEncryptionAvailable(),
@@ -102,6 +103,7 @@ async function boot() {
   h('login', () => { tg.login().catch((e) => send({ type: 'login-failed', message: e.message })); return true; });
   h('submit', (kind, value) => tg.submit(kind, value));
   h('logout', () => tg.logout());
+  h('forgetSession', () => tg.forgetSession());
   h('me', () => tg.me());
   // Cursos = canais do Telegram com índice + pastas do Google Drive adicionadas.
   let known = new Map(); // id -> { title, kind }, para a ponte com o celular
