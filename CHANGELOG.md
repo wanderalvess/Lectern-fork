@@ -50,6 +50,8 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 ### 3.6.1 — em teste
 - **Montar sua biblioteca** só aparece para quem ainda não organizou nada: em outro aparelho ou navegador, vale o que já está na conta. Depois de confirmar ou deixar para depois, não volta.
 - No navegador, a lista de canais usa a largura da tela, em duas colunas.
+- **Conta** dividida em categorias: Sua conta, TV, Preferências, Capas de filmes, Armazenamento e Sobre.
+- No navegador e no tablet deitado, telas mais fáceis de ler: letras miúdas maiores, nomes em duas linhas, tipos com poucos canais lado a lado, notícias em três colunas e aulas em duas.
 - Passo a passo com links para gerar a chave do TMDB, e aviso quando a chave está errada.
 - O app não pede mais o telefone quando só a conexão com o Telegram falha ao abrir: mostra "Sem conexão", tenta de novo sozinho e entra com a sessão salva.
 

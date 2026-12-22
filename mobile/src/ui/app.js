@@ -1071,18 +1071,19 @@ function renderHome() {
 
       ${(() => {
         if (!kinds.length) return `<div class="m-empty-guide"><h3>${t('m.home.emptyTitle')}</h3><ol><li>${t('m.home.empty1')}</li><li>${t('m.home.empty2')}</li><li>${t('m.home.empty3')}</li></ol></div>`;
-        return kinds.map((k) => {
+        const rows = kinds.map((k) => {
           // o que já está em "Continuar" / "Em andamento" não se repete aqui (a não ser que a seção ficasse vazia)
           const all = courses.filter((c) => kindOf(c) === k);
           const rest = all.filter((c) => !onTop.has(c.id));
           const items = rest.length ? rest : all;
-          return `
+          return `${TV ? '' : `<section class="home-kind" style="--n:${Math.min(items.length, 8)}">`}
             <div class="m-sec-head">
               <h3 class="m-sec-title">${t('m.kind.' + k)}</h3>
               <button class="m-link" data-see-kind="${k}">${t('m.home.seeAll')}</button>
             </div>
-            ${shelf(TV ? items : items.slice(0, 8), (c) => cardHtml(c))}`;
+            ${shelf(TV ? items : items.slice(0, 8), (c) => cardHtml(c))}${TV ? '' : '</section>'}`;
         }).join('');
+        return TV ? rows : `<div class="home-kinds">${rows}</div>`;
       })()}
     </div>
   `;
@@ -1116,7 +1117,7 @@ function wideHtml(c) {
 }
 function svRow(title, items, fn, kind) {
   if (!items.length) return '';
-  return `<section class="sv-row"><div class="m-sec-head"><h2 class="m-sec-title">${title}</h2>${kind ? `<button class="m-link" data-kind-filter="${kind}">${t('m.home.seeAll')}</button>` : ''}</div>
+  return `<section class="sv-row${fn === wideHtml ? ' wide' : ''}"${TV ? '' : ` style="--n:${items.length}"`}><div class="m-sec-head"><h2 class="m-sec-title">${title}</h2>${kind ? `<button class="m-link" data-kind-filter="${kind}">${t('m.home.seeAll')}</button>` : ''}</div>
     ${shelf(items, fn)}</section>`;
 }
 function renderCourses() {
@@ -1144,7 +1145,7 @@ function renderCourses() {
         <div class="sv-hero-body">
           <div class="sv-eyebrow">${t('m.kind.' + kindOf(hero))}${hc.total ? ' · ' + t(countKey(hero), { n: hc.total }) : ''}</div>
           <h1 class="sv-hero-title">${esc(hero.title)}</h1>
-          <div class="sv-hero-meta"><span class="sv-pill">${t('m.kind.' + kindOf(hero))}</span>${hc.total ? `<span>${t(countKey(hero), { n: hc.total })}</span>` : ''}<span>${hp > 0 ? t(heroSubKey(hero), { done: hc.done, total: hc.total, pct: hp }) : t('m.sv.notStarted')}</span></div>
+          <div class="sv-hero-meta"><span>${hp > 0 ? t(heroSubKey(hero), { done: hc.done, total: hc.total, pct: hp }) : t('m.sv.notStarted')}</span></div>
           <div class="sv-hero-btns">
             <button class="sv-btn primary" data-open-course="${esc(hero.id)}">${icons.play(18)} ${hp > 0 ? t('m.course.continue') : t('m.sv.play')}</button>
             ${favBtn('c:' + hero.id)}
@@ -1376,7 +1377,7 @@ function storageHtml() {
   return `
     ${settingRow(t('m.store.total', { size: fmtBytes(total) }), `${t('m.store.totalHint')}${dlSupported() ? ` <span id="store-free"></span>` : ''}`, `<button id="btn-store-all" class="m-btn secondary sm" ${total ? '' : 'disabled'}>${t('m.store.clearAll')}</button>`)}
     ${total ? `<div class="acc-pad"><div class="m-store-bar">${rows.filter((r) => r[2]).map(([k, , size]) => `<i style="width:${Math.max(1, size / total * 100).toFixed(1)}%;background:${COLORS[k]}"></i>`).join('')}</div></div>` : ''}
-    ${rows.map(([k, label, size, hint]) => settingRow(`<span class="store-t"><span style="color:${COLORS[k]}">●</span> ${esc(label)} · <b>${fmtBytes(size).replace(' ', '&nbsp;')}</b></span>`, esc(hint), `<button class="m-link" data-store-clear="${k}" ${size ? '' : 'disabled'}>${t('m.cache.clearOne')}</button>`)).join('')}
+    ${rows.filter((r) => r[2]).map(([k, label, size, hint]) => settingRow(`<span class="store-t"><span style="color:${COLORS[k]}">●</span> ${esc(label)} · <b>${fmtBytes(size).replace(' ', '&nbsp;')}</b></span>`, esc(hint), `<button class="m-link" data-store-clear="${k}" ${size ? '' : 'disabled'}>${t('m.cache.clearOne')}</button>`)).join('')}
     ${dlSupported() ? settingRow(t('m.dl.wifiOnly'), t('m.dl.wifiOnlyHint'), sw(dlWifiOnly())) : ''}
     ${dls.length ? `<div class="acc-pad" id="dl-list">${downloadsListHtml(dls)}</div>` : ''}
     ${cacheSize() ? `<div class="acc-pad"><div class="m-dl-head">${t('m.store.comics')}</div></div><div id="cache-list" class="acc-list">${cacheListHtml()}</div>` : ''}
@@ -1434,15 +1435,21 @@ function bindStorage() {
   document.querySelectorAll('[data-store-limit]').forEach((b) => { b.onclick = async () => { await mcSetLimitMb(Number(b.dataset.storeLimit)); storageClear(''); }; });
 }
 
+// Conta em categorias. Uma por vez: menu ao lado na tela larga, botões no topo no celular. Na TV, a lista corrida.
+function accPane(id, icon, html) {
+  if (TV) return { html };
+  return { id, icon, html: `<section class="acc-pane${accSec() === id ? ' on' : ''}" data-acc-pane="${id}" aria-labelledby="acc-h-${id}">
+    <header class="acc-h"><h2 id="acc-h-${id}">${t('m.acc.' + id)}</h2><p>${t('m.acc.' + id + 'D')}</p></header>
+    ${html}</section>` };
+}
+const accSec = () => state.accSec || 'main';
+const accMore = (title, hint, body) => `<details class="acc-more"><summary><span class="m-setting-text"><span class="m-setting-title">${title}</span>${hint ? `<span class="m-setting-hint">${hint}</span>` : ''}</span>${icons.chev()}</summary>${body}</details>`;
 function renderAccount() {
   const loggedSync = !!(state.sync && state.sync.email);
   const name = (state.me && state.me.name) || 'Telegram';
   const user = state.me && state.me.username ? '@' + state.me.username : '';
   const sw = (key, on) => `<button class="m-switch ${on ? 'on' : ''}" data-setting="${key}" role="switch" aria-checked="${on ? 'true' : 'false'}"></button>`;
-  return `
-    <div class="m-page">
-      <h1 class="m-title">${t('m.nav.account')}</h1>
-
+  const panes = [accPane('main', 'account', `
       <div class="m-sec-label">Telegram</div>
       <div class="m-box">
         <div class="m-profile">
@@ -1456,20 +1463,6 @@ function renderAccount() {
         <div class="acc-foot"><button id="btn-logout-tg" class="m-btn danger sm">${t('m.settings.logoutTg')}</button></div>
       </div>
 
-      ${!TV && api.acceptLoginToken ? `
-      <div class="m-sec-label">${t('m.tv.pairT')}</div>
-      <div class="m-group">
-        ${settingRow(t('m.tv.pairRow'), t('m.tv.pairHint'), `<button id="btn-tv-pair" class="m-btn secondary sm">${t('m.tv.connect')}</button>`)}
-        <div id="tv-list">${tvListHtml()}</div>
-      </div>` : ''}
-
-      ${!TV && api.remoteTvList ? `
-      <div class="m-sec-label">${t('m.rc.title')}</div>
-      <div class="m-group">
-        ${settingRow(t('m.rc.row'), t(loggedSync ? 'm.rc.rowHint' : 'm.rc.needAcc'), '')}
-        ${loggedSync ? `<div id="rc-list">${remoteListHtml()}</div>` : ''}
-      </div>` : ''}
-
       <div class="m-sec-label">${t('m.account.syncTitle')}</div>
       <div class="${loggedSync ? 'm-group acc-group' : 'm-box'}">
         ${loggedSync ? `
@@ -1477,10 +1470,8 @@ function renderAccount() {
           <div id="sync-msg" class="acc-msg">${state.sync.error ? `<span class="m-err">${esc(t('m.account.syncErr', { msg: state.sync.error }))}</span>` : ''}</div>
           ${settingRow(t('m.account.summary').replace(/:\s*$/, ''), esc(accSummaryText()), '')}
           ${state.sync.verified ? settingRow(t('m.account.verified'), '', '') : settingRow(t('m.account.unverified'), '', `<button id="btn-verify" class="m-btn secondary sm">${t('m.account.verifySend')}</button>`)}
-          ${TV ? '' : `${settingRow(t('m.account.phoneLabel'), t('m.account.phoneHelp'), '')}
-          <div class="acc-inline"><input id="acc-phone" class="m-input" type="tel" inputmode="tel" autocomplete="tel" placeholder="+5511999999999"><button id="btn-save-phone" class="m-btn secondary sm">${t('m.account.phoneSave')}</button><button id="btn-forget-phone" class="m-link">${t('m.account.forgetPhone')}</button></div>
-          ${settingRow(t('m.account.changePass'), '', '')}
-          <div class="acc-inline"><input id="acc-newpass" class="m-input" type="password" autocomplete="new-password" placeholder="${t('m.account.newPass')}"><button id="btn-change-pass" class="m-btn secondary sm">${t('m.account.changePassBtn')}</button></div>`}
+          ${TV ? '' : `${accMore(t('m.account.phoneLabel'), t('m.account.phoneHelp'), `<div class="acc-inline"><input id="acc-phone" class="m-input" type="tel" inputmode="tel" autocomplete="tel" placeholder="+5511999999999"><button id="btn-save-phone" class="m-btn secondary sm">${t('m.account.phoneSave')}</button><button id="btn-forget-phone" class="m-link">${t('m.account.forgetPhone')}</button></div>`)}
+          ${accMore(t('m.account.changePass'), '', `<div class="acc-inline"><input id="acc-newpass" class="m-input" type="password" autocomplete="new-password" placeholder="${t('m.account.newPass')}"><button id="btn-change-pass" class="m-btn secondary sm">${t('m.account.changePassBtn')}</button></div>`)}`}
           <div class="acc-foot"><button id="btn-sync-out" class="m-btn danger sm">${t('m.account.signOut')}</button>${TV ? '' : `<button id="btn-delete-account" class="m-link danger">${t('m.account.deleteAccount')}</button>`}</div>
         ` : `
           ${state.syncExpired ? `<p class="m-err" style="margin:0 0 12px">${t('m.account.expired')}</p>` : ''}
@@ -1499,7 +1490,24 @@ function renderAccount() {
           <p class="m-muted" style="margin:12px 0 0;font-size:12px">${t('m.account.syncNote')}</p>
         `}
       </div>
+      `),
+    ...(TV ? [] : [accPane('tv', 'tv', `
+      ${!TV && api.acceptLoginToken ? `
+      <div class="m-sec-label">${t('m.tv.pairT')}</div>
+      <div class="m-group">
+        ${settingRow(t('m.tv.pairRow'), t('m.tv.pairHint'), `<button id="btn-tv-pair" class="m-btn secondary sm">${t('m.tv.connect')}</button>`)}
+        <div id="tv-list">${tvListHtml()}</div>
+      </div>` : ''}
 
+      ${!TV && api.remoteTvList ? `
+      <div class="m-sec-label">${t('m.rc.title')}</div>
+      <div class="m-group">
+        ${settingRow(t('m.rc.row'), t(loggedSync ? 'm.rc.rowHint' : 'm.rc.needAcc'), '')}
+        ${loggedSync ? `<div id="rc-list">${remoteListHtml()}</div>` : ''}
+      </div>` : ''}
+
+`)]),
+    accPane('app', 'settings', `
       <div class="m-sec-label">${t('m.settings.playback')}</div>
       <div class="m-group">
         ${wifiGuardAvailable() ? settingRow(t('m.settings.wifiOnly'), t('m.settings.wifiOnlyHint'), sw('wifiOnly', state.settings.wifiOnly)) : ''}
@@ -1523,8 +1531,8 @@ function renderAccount() {
         ${settingRow(t('m.su.redo'), t('m.su.redoHint'), `<button id="btn-redo-intro" class="m-btn secondary sm">${t('m.su.redoBtn')}</button>`)}`}
       </div>
 
-      ${TV ? '' : `
-      <div class="m-sec-label">${t('m.tmdb.title')}</div>
+`),
+    ...(TV ? [] : [accPane('films', 'film', `
       <div class="m-group">
         ${settingRow('', `${t('m.tmdb.hint')} ${state.hasTmdb ? `<b class="tmdb-on">${t('m.tmdb.on')}</b>` : ''}`, '')}
         <details class="tmdb-how" ${state.hasTmdb ? '' : 'open'}><summary>${t('m.tmdb.how')}</summary>
@@ -1534,8 +1542,8 @@ function renderAccount() {
         <div class="acc-inline"><input id="tmdb-key" class="m-input" type="password" autocomplete="off" placeholder="${t('m.tmdb.placeholder')}"><button id="btn-tmdb-save" class="m-btn secondary sm">${t('m.tmdb.save')}</button></div>
         <div class="m-err tmdb-err" id="tmdb-err" role="alert"></div>
       </div>
-
-      <div class="m-sec-label">${t('m.store.title')}</div>
+`),
+    accPane('store', 'libraries', `
       <div class="m-group" id="store-group">${storageHtml()}</div>
 
       <div class="m-sec-label">${t('m.covers.title')}</div>
@@ -1543,7 +1551,8 @@ function renderAccount() {
         ${settingRow('', t('m.covers.hint'), `<div class="m-seg m-seg-inline" role="group">${[['wifi', 'm.covers.wifi'], ['off', 'm.covers.off']].map(([k, l]) => `<button class="${getCoverMode() === k ? 'active' : ''}" data-cover-mode="${k}">${t(l)}</button>`).join('')}</div>`)}
         ${settingRow(`<span id="covers-info">${t('m.covers.count', { n: coverCount() })}</span>`, '', `<button id="btn-covers-clear" class="m-btn secondary sm">${t('m.covers.clear')}</button>`)}
       </div>
-
+`)]),
+    accPane('about', 'info', `${TV ? '' : `
       <div class="m-sec-label">${t('m.update.btn')}</div>
       <div class="m-group">
         ${state.update ? `<div class="acc-pad">${updateCardHtml()}</div>` : settingRow(`Lectern Mobile · ${t('m.update.ver', { v: esc(currentVersion().name) })}`, `<span id="upd-msg">${esc(state.updMsg || '')}</span>`, window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? `<button id="btn-upd-check" class="m-btn secondary sm">${t('m.update.check')}</button>` : '')}
@@ -1553,9 +1562,16 @@ function renderAccount() {
       <div class="m-group">
         ${settingRow(t('m.about.news'), t('m.about.newsHint'), `<button id="btn-about-news" class="m-btn secondary sm">${t('m.about.open')}</button>`)}
         ${settingRow(t('m.about.legal'), t('m.about.legalHint'), `<button id="btn-about-legal" class="m-btn secondary sm">${t('m.about.open')}</button>`)}
+      </div>`)];
+  if (TV) return `<div class="m-page"><h1 class="m-title">${t('m.nav.account')}</h1>${panes.map((p) => p.html).join('')}</div>`;
+  return `
+    <div class="m-page acc-page">
+      <h1 class="m-title">${t('m.nav.account')}</h1>
+      <div class="acc-layout">
+        <nav class="acc-nav" aria-label="${t('m.nav.account')}">${panes.map((p) => `<button data-acc="${p.id}" class="${accSec() === p.id ? 'on' : ''}" ${accSec() === p.id ? 'aria-current="true"' : ''}><i>${icons[p.icon]()}</i><span>${t('m.acc.' + p.id)}</span>${p.id === 'about' && state.update ? '<em class="acc-dot"></em>' : ''}</button>`).join('')}</nav>
+        <div class="acc-panes">${panes.map((p) => p.html).join('')}</div>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
 // ---- Conectar uma TV (celular): lê o QR que a TV mostra, ou recebe o código de 4 números, e aprova o login nela ----
@@ -2004,7 +2020,7 @@ function renderCourseDetail() {
           </div>
         ` : ''}
 
-        <div style="margin-top:12px">
+        <div class="les-list">
           ${visible.map((l) => {
             const p = progMap[l.id];
             const epN = state.lessons.indexOf(l) + 1;
@@ -2890,6 +2906,12 @@ function bindMainEvents() {
   document.querySelectorAll('[data-tab]').forEach((el) => {
     el.onclick = async () => { state.tab = el.dataset.tab; if (state.tab === 'home') { if (api.getRecentComics) state.recentComics = await api.getRecentComics(); if (api.getStreak) state.streak = await api.getStreak(); } render(); };
   });
+  document.querySelectorAll('[data-acc]').forEach((el) => { el.onclick = () => {
+    state.accSec = el.dataset.acc;
+    document.querySelectorAll('[data-acc]').forEach((b) => { const on = b === el; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+    document.querySelectorAll('[data-acc-pane]').forEach((p) => p.classList.toggle('on', p.dataset.accPane === state.accSec));
+    window.scrollTo(0, 0);
+  }; });
   document.getElementById('btn-go-account')?.addEventListener('click', () => { state.tab = 'account'; render(); });
   root.querySelectorAll('.tvs [data-osk]').forEach((el) => { el.onclick = () => tvSearchKey(el.dataset.osk); });
   document.getElementById('btn-tv-enter')?.addEventListener('click', () => { localStorage.setItem('lectern-tv', '1'); location.replace(location.pathname + '?tv=1'); });
