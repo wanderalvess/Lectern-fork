@@ -1,13 +1,13 @@
 {
-    "versionCode": 23,
-    "versionName": "3.5.5",
+    "versionCode": 26,
+    "versionName": "3.6.0",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Telas mais compactas no celular: capa do canal e destaque de Vídeos menores, sem a linha de gêneros repetida, títulos da lista com mais espaço e faixa da TV que não cobre o fim da lista.",
+    "notes": "Vídeos do computador no celular (com o Lectern 1.6.0 no PC e o mesmo Wi-Fi), boas-vindas e login novos, o botão da TV procura e acorda as TVs da conta, e Conta e Bibliotecas ajustadas para telas estreitas.",
     "desktop": {
-        "version": "1.5.0",
-        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.5.0",
-        "notes": "Vídeos do PC: pastas do computador na biblioteca, para ver aqui ou na TV. O celular manda este computador tocar em TVs de outras marcas (DLNA)."
+        "version": "1.6.0",
+        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.6.0",
+        "notes": "Vídeos do PC no celular: com a opção ligada em Conta online, as pastas deste computador aparecem no app Android da mesma conta, no mesmo Wi-Fi."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "73abf1b629eeb1bc6f2ead46726317c7f729b30386c559e80c33d3644a41f590"
+    "sha256": "e8b54b22d57bdc1a779635cbda70b1dbc470cd7e62f001663ef2f9c443aa1607"
 }

@@ -1,7 +1,7 @@
 {
   "name": "lectern",
   "productName": "Lectern",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Turn Telegram channels and Google Drive folders into a clean, distraction-free course player.",
   "license": "MIT",
   "main": "main.js",

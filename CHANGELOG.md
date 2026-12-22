@@ -5,7 +5,7 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
-### 1.6.0 — em teste
+### 1.6.0 — 2026-12-22
 - **Vídeos do PC no celular**: com a opção ligada em Conta online, as pastas deste computador aparecem no app Android da mesma conta, no mesmo Wi-Fi. Vai tudo direto pela rede local, cifrado; nenhum nome de pasta ou arquivo sobe para a conta.
 
 ### 1.5.0 — 2026-12-22
@@ -43,7 +43,7 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
-### 3.6.0 — em teste
+### 3.6.0 — 2026-12-22
 - **Vídeos do computador**: as pastas de "Vídeos do PC" (desktop 1.6.0) aparecem na aba Vídeos. Dá para assistir no celular, baixar e mandar para as TVs que o computador atende. Só no app Android; precisa do computador ligado e no mesmo Wi-Fi.
 - **Boas-vindas e login novos** (celular, web e TV): os arquivos do canal viram uma estante, campos com rótulo visível e botão Voltar nas etapas da conta e das chaves.
 - **Conta** e **Bibliotecas** em telas estreitas: e-mail e nome inteiros, botões que não espremem o texto; notícias, quadrinhos, fotos e áudio não aparecem mais como "Não é curso".
