@@ -2109,12 +2109,20 @@ function remoteBarSync() {
   if (el._h !== html) { el._h = html; el.innerHTML = html; }
 }
 // Botão de TV sem nenhuma TV ligada: explica o que falta, em vez de sumir.
-function remoteNoneSheet() {
+// Uma TV dormindo leva até meio minuto para responder: procura e, se ela aparecer com a folha aberta, segue com `then`.
+function remoteNoneSheet(then) {
   const acc = !!(state.sync && state.sync.email);
   openSheet(`<div class="m-sheet-head"><div><h3>${t('m.rc.play')}</h3></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
-    <p class="m-muted" style="margin:6px 0 4px"><b>${t('m.rc.none')}</b></p>
+    <p class="m-muted" style="margin:6px 0 4px" role="status"><b id="rc-none">${t(acc ? 'm.rc.looking' : 'm.rc.none')}</b></p>
     <p class="m-muted" style="margin:4px 0">${t('m.rc.rowHint')}</p>
-    ${acc ? '' : `<p class="m-muted" style="margin:4px 0">${t('m.rc.needAcc')}</p>`}`, () => {});
+    ${acc ? '' : `<p class="m-muted" style="margin:4px 0">${t('m.rc.needAcc')}</p>`}`, (el) => {
+    if (!acc || !remoteClient) return;
+    const check = () => { if (remoteOn()) { closeSheet(); if (then) then(); } };
+    const giveUp = setTimeout(() => { const b = el.querySelector('#rc-none'); if (b) b.textContent = t('m.rc.none'); }, 45000);
+    remoteSheetPaint = check;
+    el._onClose = () => { clearTimeout(giveUp); if (remoteSheetPaint === check) remoteSheetPaint = null; };
+    remoteClient.search();
+  });
 }
 function remotePickTv(then) {
   const tvs = remoteClient ? remoteClient.tvs() : [];
@@ -2541,7 +2549,7 @@ function renderPlayer() {
     const b = document.getElementById('p-tv');
     if (b) b.onclick = (e) => {
       e.stopPropagation();
-      if (!remoteOn()) { remoteNoneSheet(); return; }
+      if (!remoteOn()) { remoteNoneSheet(() => { if (b.isConnected) b.click(); }); return; }
       remotePlayOn(c, l, video.currentTime || 0, () => { video.pause(); document.getElementById('p-back')?.click(); });
     };
     const mb = document.getElementById('p-morebtn'), mp = document.getElementById('p-more');

@@ -4,6 +4,11 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.5.6', 'TVs pelo computador', [
+      'O celular encontra também as TVs ligadas ao Lectern do computador (versão 1.5.0), de várias marcas, em "Tocar na TV".',
+      'Ao abrir o app, uma TV parada há muito tempo volta a aparecer em até cerca de meio minuto.',
+      'O progresso também sobe para a conta quando você sai do app, e o app usa menos a internet.',
+    ]],
     ['3.5.5', 'Telas mais compactas no celular', [
       'A capa do canal e o destaque da aba Vídeos ficaram menores, para o conteúdo aparecer logo.',
       'A linha de gêneros some quando já existe o filtro Gênero, e os títulos da lista têm mais espaço.',
@@ -51,6 +56,11 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.5.6', 'TVs through your computer', [
+      'The phone also finds TVs of many brands connected through Lectern on your computer (version 1.5.0) in "Play on TV".',
+      'When you open the app, a TV idle for a long time shows up again within about half a minute.',
+      'Progress is also sent to your account when you leave the app, and the app uses less data.',
+    ]],
     ['3.5.5', 'More compact screens on phones', [
       'The channel cover and the Videos highlight are smaller so the content shows first.',
       'The genre row is hidden when the Genre filter already exists, and list titles get more room.',
@@ -98,6 +108,11 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.5.6', 'TVs a través del equipo', [
+      'El móvil también encuentra TVs de varias marcas conectadas al Lectern del equipo (versión 1.5.0) en "Reproducir en la TV".',
+      'Al abrir la app, una TV inactiva desde hace mucho vuelve a aparecer en cerca de medio minuto.',
+      'El progreso también se envía a la cuenta al salir de la app, y la app usa menos datos.',
+    ]],
     ['3.5.5', 'Pantallas más compactas en el móvil', [
       'La portada del canal y el destacado de Videos son más pequeños para que el contenido se vea primero.',
       'La fila de géneros se oculta cuando ya existe el filtro Género, y los títulos de la lista tienen más espacio.',

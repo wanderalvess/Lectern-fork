@@ -40,6 +40,11 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.5.6 — em teste
+- O celular **acorda as TVs** da conta ao abrir: a TV parada, ou ligada ao Lectern do computador (1.5.0), volta a aparecer em "Tocar na TV" em até cerca de meio minuto.
+- Muito menos uso da conta online: a TV parada quase não a consulta, e o progresso sobe no máximo a cada 90 s durante o vídeo e ao sair do app.
+- Excluir a conta também apaga os dados das TVs.
+
 ### 3.5.5 — 2026-12-21
 - **Canal no celular** mais compacto: capa menor, sem a linha de gêneros quando já existe o filtro Gênero, e mais espaço para o título dos filmes na lista.
 - O destaque da aba **Vídeos** ocupa menos tela.
