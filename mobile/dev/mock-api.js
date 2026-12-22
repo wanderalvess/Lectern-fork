@@ -205,6 +205,8 @@ window.api = {
   remoteTvList: async () => (NOACC ? [] : Object.keys(localStorage).filter((k) => k.startsWith('mock-remote/tv/')).map((k) => ({ ...rGet(k), id: k.split('/').pop() }))),
   remoteCmdPut: async (id, data) => (NOACC ? false : rSet(rKey('cmd', id), data)),
   remoteCmdGet: async (id) => (NOACC ? null : rGet(rKey('cmd', id))),
+  remoteWakePut: async (data) => (NOACC ? false : rSet(rKey('wake', 'conta'), data)),
+  remoteWakeGet: async () => (NOACC ? null : rGet(rKey('wake', 'conta'))),
   acceptLoginToken: async () => { await new Promise((r) => setTimeout(r, 700)); const s = { hash: String(100 + tvs.length), device: 'Lectern TV', platform: 'Web', app: 'Lectern', where: 'Brasil', current: false }; tvs.push(s); return s; },
   listSessions: async () => [{ hash: '1', device: 'Este celular', current: true }, ...tvs],
   endSession: async (hash) => { tvs = tvs.filter((x) => x.hash !== hash); return true; },

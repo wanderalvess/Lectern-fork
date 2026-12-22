@@ -15,6 +15,10 @@ const DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.proj
 const PAIR_DOC = (uid) => `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents/users/${uid}/tv/pair`;
 const PAIR_TTL = 45 * 1000; // o token de login do Telegram vale ~30 s
 const FS = `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/databases/(default)/documents`;
+const SYNC_DELAY = 20 * 1000;       // junta mudanças seguidas
+const SYNC_SPACING = 90 * 1000;     // assistindo, a posição muda sem parar: no máximo uma sincronização a cada 90 s
+const QUOTA_PAUSE = 10 * 60 * 1000; // o Firestore recusou por limite (429): espera, dobrando até 2 h
+const TV_ABANDONED = 30 * 24 * 3600 * 1000; // TV sem sinal há 30 dias: o documento dela é apagado
 const MAX_JSON = 900 * 1024; // limite de 1 MB por documento do Firestore
 
 // Junta o estado local com o da nuvem, sem perder nada: progresso por aula vence quem
@@ -66,6 +70,14 @@ function mergeState(local, remote, remoteAt = 0, localAt = 0) {
   return out;
 }
 
+// Mesmo conteúdo? A ordem das chaves não importa.
+function sameState(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return (a ?? null) === (b ?? null);
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return Array.isArray(a) === Array.isArray(b) && ka.length === kb.length && ka.every((k) => k in b && sameState(a[k], b[k]));
+}
+
 class SyncService {
   constructor(store) {
     this.store = store;
@@ -73,7 +85,18 @@ class SyncService {
     this._busy = false;
     this._idToken = null;
     this._expires = 0;
+    this._lastRun = 0;
+    this._quotaUntil = 0; this._quotaPause = QUOTA_PAUSE;
     if (store && !store.onSave) store.onSave = () => this.schedule();
+  }
+
+  // Toda chamada ao Firestore passa por aqui: limite atingido, o app para de insistir por um tempo.
+  async _fs(url, opts) {
+    if (Date.now() < this._quotaUntil) throw new Error('QUOTA_PAUSED');
+    const r = await fetch(url, opts);
+    if (r.status === 429) { this._quotaUntil = Date.now() + this._quotaPause; this._quotaPause = Math.min(this._quotaPause * 2, 2 * 3600 * 1000); }
+    else if (r.ok) this._quotaPause = QUOTA_PAUSE;
+    return r;
   }
 
   get uid() { return this.store.getSecret('syncUid'); }
@@ -111,7 +134,9 @@ class SyncService {
   // Exclui da conta o documento com todos os dados e a própria conta de login; os dados locais ficam no aparelho.
   async deleteAccount() {
     const tok = await this._token();
-    const r = await fetch(DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } });
+    for (const id of await this._remoteIds().catch(() => [])) await this._remoteDrop(id);
+    for (const u of [this._remoteUrl('wake'), PAIR_DOC(this.uid)]) await this._fs(u, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {});
+    const r = await this._fs(DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } });
     if (!r.ok && r.status !== 404) { const j = await r.json().catch(() => ({})); throw new Error((j.error && j.error.message) || 'HTTP ' + r.status); }
     await this._post(`${AUTH}:delete?key=${CONFIG.apiKey}`, { idToken: tok });
     return this.signOut();
@@ -172,7 +197,7 @@ class SyncService {
   }
 
   async _fetchRemote() {
-    const r = await fetch(DOC(this.uid), { headers: { Authorization: 'Bearer ' + (await this._token()) } });
+    const r = await this._fs(DOC(this.uid), { headers: { Authorization: 'Bearer ' + (await this._token()) } });
     if (r.status === 404) return null;
     const j = await r.json();
     if (!r.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + r.status);
@@ -186,7 +211,7 @@ class SyncService {
   async _putRemote(state, at) {
     const json = JSON.stringify(state);
     if (json.length > MAX_JSON) throw new Error('STATE_TOO_LARGE');
-    const r = await fetch(DOC(this.uid) + '?updateMask.fieldPaths=json&updateMask.fieldPaths=at', {
+    const r = await this._fs(DOC(this.uid) + '?updateMask.fieldPaths=json&updateMask.fieldPaths=at', {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { json: { stringValue: json }, at: { integerValue: String(at) } } }),
@@ -197,7 +222,7 @@ class SyncService {
   // API ID/Hash do Telegram (os do app da própria pessoa, de my.telegram.org) ficam no documento
   // privado dela, para não precisar digitar de novo em outro aparelho. A sessão do Telegram NÃO sobe.
   async _putCredentials(apiId, apiHash) {
-    const r = await fetch(DOC(this.uid) + '?updateMask.fieldPaths=tgApiId&updateMask.fieldPaths=tgApiHash', {
+    const r = await this._fs(DOC(this.uid) + '?updateMask.fieldPaths=tgApiId&updateMask.fieldPaths=tgApiHash', {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { tgApiId: { stringValue: String(apiId) }, tgApiHash: { stringValue: String(apiHash) } } }),
@@ -207,7 +232,7 @@ class SyncService {
 
   // Chave/token do TMDB (gratuito, só lê dados públicos de filmes) também vai para o documento privado da conta.
   async _putTmdb(token) {
-    const r = await fetch(DOC(this.uid) + '?updateMask.fieldPaths=tmdb', {
+    const r = await this._fs(DOC(this.uid) + '?updateMask.fieldPaths=tmdb', {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { tmdb: { stringValue: String(token || '') } } }),
@@ -219,7 +244,7 @@ class SyncService {
   // para o próximo aparelho já vir preenchido. Vazio = apaga da conta.
   async _putPhone(phone) {
     if (phone && !normalizePhone(phone)) return; // nunca sobe lixo
-    const r = await fetch(DOC(this.uid) + '?updateMask.fieldPaths=tgPhone', {
+    const r = await this._fs(DOC(this.uid) + '?updateMask.fieldPaths=tgPhone', {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { tgPhone: { stringValue: String(phone || '') } } }),
@@ -232,7 +257,7 @@ class SyncService {
   // busca pelo código e aprova o login. O documento vale poucos segundos e é apagado quando a TV entra.
   async pairPublish(token, code) {
     if (!this.signedIn) return false;
-    const r = await fetch(PAIR_DOC(this.uid), {
+    const r = await this._fs(PAIR_DOC(this.uid), {
       method: 'PATCH',
       headers: { Authorization: 'Bearer ' + (await this._token()), 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: { token: { stringValue: String(token || '') }, code: { stringValue: String(code || '') }, at: { integerValue: String(Date.now()) } } }),
@@ -244,7 +269,7 @@ class SyncService {
   // Token que a TV publicou, se o código confere e ainda está fresco; senão null.
   async pairFetch(code, now = Date.now()) {
     if (!this.signedIn) throw new Error('NOT_SIGNED_IN');
-    const r = await fetch(PAIR_DOC(this.uid), { headers: { Authorization: 'Bearer ' + (await this._token()) } });
+    const r = await this._fs(PAIR_DOC(this.uid), { headers: { Authorization: 'Bearer ' + (await this._token()) } });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const f = (await r.json()).fields || {};
@@ -257,15 +282,17 @@ class SyncService {
 
   async pairClear() {
     if (!this.signedIn) return false;
-    try { await fetch(PAIR_DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + (await this._token()) } }); } catch {}
+    try { await this._fs(PAIR_DOC(this.uid), { method: 'DELETE', headers: { Authorization: 'Bearer ' + (await this._token()) } }); } catch {}
     return true;
   }
 
   // ---- Celular como controle remoto da TV ----
   // Dois documentos por TV, dentro da conta Lectern (as regras de users/{uid}/** já valem): 'tv' (a TV escreve
   // presença e estado, em users/{uid}/tvs/{id}) e 'cmd' (o celular escreve os comandos, em users/{uid}/tvcmd/{id}).
+  // Mais um por conta: 'wake' (users/{uid}/tvcmd/wake), que o celular regrava para as TVs saberem que há alguém olhando.
   // Sem conta Lectern nada é lido nem escrito.
   _remoteUrl(kind, tvId) {
+    if (kind === 'wake') return this.signedIn ? `${FS}/users/${this.uid}/tvcmd/wake` : null;
     const id = String(tvId || '');
     if (!this.signedIn || !/^[A-Za-z0-9]{20,40}$/.test(id)) return null;
     return `${FS}/users/${this.uid}/${kind === 'cmd' ? 'tvcmd' : 'tvs'}/${id}`;
@@ -276,14 +303,14 @@ class SyncService {
   async remotePut(kind, tvId, data) {
     const url = this._remoteUrl(kind, tvId);
     if (!url) return false;
-    const r = await fetch(url, { method: 'PATCH', keepalive: true, headers: await this._remoteHeaders(), body: JSON.stringify({ fields: { json: { stringValue: JSON.stringify(data || {}) }, at: { integerValue: String(Date.now()) } } }) });
+    const r = await this._fs(url, { method: 'PATCH', keepalive: true, headers: await this._remoteHeaders(), body: JSON.stringify({ fields: { json: { stringValue: JSON.stringify(data || {}) }, at: { integerValue: String(Date.now()) } } }) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return true;
   }
   async remoteGet(kind, tvId) {
     const url = this._remoteUrl(kind, tvId);
     if (!url) return null;
-    const r = await fetch(url, { headers: await this._remoteHeaders() });
+    const r = await this._fs(url, { headers: await this._remoteHeaders() });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const f = (await r.json()).fields || {};
@@ -291,14 +318,28 @@ class SyncService {
   }
   // TVs da conta (ligadas ou não: quem decide é a presença, em tv-remote.js).
   async remoteList() {
-    if (!this.signedIn) return [];
-    const r = await fetch(`${FS}/users/${this.uid}/tvs?pageSize=20`, { headers: await this._remoteHeaders() });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
     const out = [];
-    for (const d of (await r.json()).documents || []) {
-      try { out.push({ ...JSON.parse(d.fields.json.stringValue), id: String(d.name).split('/').pop() }); } catch {}
+    for (const d of await this._remoteDocs()) {
+      let tv;
+      try { tv = { ...JSON.parse(d.fields.json.stringValue), id: String(d.name).split('/').pop() }; } catch { continue; }
+      // cada documento da lista conta como uma leitura: TV abandonada sai da conta
+      if (Number(tv.at) > 0 && Date.now() - tv.at > TV_ABANDONED) this._remoteDrop(tv.id).catch(() => {});
+      else out.push(tv);
     }
     return out;
+  }
+  async _remoteIds() { return (await this._remoteDocs()).map((d) => String(d.name).split('/').pop()); }
+  async _remoteDrop(id) {
+    for (const kind of ['tv', 'cmd']) {
+      const url = this._remoteUrl(kind, id);
+      if (url) await this._fs(url, { method: 'DELETE', headers: await this._remoteHeaders() }).catch(() => {});
+    }
+  }
+  async _remoteDocs() {
+    if (!this.signedIn) return [];
+    const r = await this._fs(`${FS}/users/${this.uid}/tvs?pageSize=20`, { headers: await this._remoteHeaders() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return (await r.json()).documents || [];
   }
 
   // Esquecer o telefone: apaga neste aparelho e na conta (se estiver logada).
@@ -317,13 +358,15 @@ class SyncService {
   async sync() {
     if (!this.signedIn || this._busy) return this.status();
     this._busy = true;
+    this._lastRun = Date.now();
+    clearTimeout(this._timer); this._timer = null; // esta já leva o que estava esperando
     try {
       const remote = await this._fetchRemote();
       const d = this.store.data;
       const merged = mergeState(this._local(), remote && remote.state, remote ? remote.at : 0, (d.sync && d.sync.lastSync) || 0);
       d.progress = merged.progress; d.notes = merged.notes; d.last = merged.last; d.dismissed = merged.dismissed; d.library = merged.library; d.hidden = merged.hidden; d.kinds = merged.kinds; d.comics = merged.comics; d.favorites = merged.favorites;
       const now = Date.now();
-      await this._putRemote(merged, now);
+      if (!remote || !sameState(merged, remote.state)) await this._putRemote(merged, now); // nada mudou: não grava
       const lid = this.store.getSecret('apiId'), lh = this.store.getSecret('apiHash');
       if (remote && remote.tg && !(lid && lh)) { this.store.setSecret('apiId', remote.tg.apiId); this.store.setSecret('apiHash', remote.tg.apiHash); }
       else if (lid && lh && !(remote && remote.tg && remote.tg.apiId === String(lid) && remote.tg.apiHash === String(lh))) await this._putCredentials(lid, lh);
@@ -344,10 +387,18 @@ class SyncService {
     return this.status();
   }
 
-  // Chamado a cada gravação local: envia em lote, no máximo a cada ~20 s.
+  // Chamado a cada gravação local: 20 s depois da primeira mudança e, em uso contínuo, no máximo a cada 90 s.
   schedule() {
     if (!this.signedIn || this._timer) return;
-    this._timer = setTimeout(() => { this._timer = null; this.sync().catch(() => {}); }, 20000);
+    const now = Date.now();
+    const wait = Math.max(SYNC_DELAY, this._lastRun + SYNC_SPACING - now, this._quotaUntil - now);
+    this._timer = setTimeout(() => { this._timer = null; this.sync().catch(() => {}); }, wait);
+  }
+  // O app vai fechar ou sair da tela: envia já o que estava esperando.
+  async flush() {
+    if (!this._timer) return;
+    clearTimeout(this._timer); this._timer = null;
+    await this.sync().catch(() => {});
   }
 }
 

@@ -1,10 +1,45 @@
 rules_version = '2';
+// Cada pessoa só alcança a própria conta, e dentro dela só os documentos que o app usa (core/sync.js),
+// com os campos e tamanhos que ele grava. Qualquer outro caminho fica fechado.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    // Campos que esta gravação cria ou altera.
+    function changed() {
+      return resource == null
+        ? request.resource.data.keys().toSet()
+        : request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function text(field, max) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is string && request.resource.data[field].size() <= max);
+    }
+    function time() { return !('at' in request.resource.data) || request.resource.data.at is int; }
+    function tvId(id) { return id.matches('^[A-Za-z0-9]{20,40}$'); }
+
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-      match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /sync/state {
+        allow get, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && changed().hasOnly(['json', 'at', 'tgApiId', 'tgApiHash', 'tmdb', 'tgPhone'])
+          && text('json', 921600) && time()
+          && text('tgApiId', 64) && text('tgApiHash', 128) && text('tmdb', 2000) && text('tgPhone', 32);
+      }
+      match /tv/pair {
+        allow get, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && changed().hasOnly(['token', 'code', 'at'])
+          && text('token', 2000) && text('code', 16) && time();
+      }
+      match /tvs/{id} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && tvId(id)
+          && changed().hasOnly(['json', 'at']) && text('json', 8000) && time();
+      }
+      match /tvcmd/{id} {
+        allow get, delete: if owner(uid);
+        allow create, update: if owner(uid) && (tvId(id) || id == 'wake')
+          && changed().hasOnly(['json', 'at']) && text('json', 8000) && time();
       }
     }
   }

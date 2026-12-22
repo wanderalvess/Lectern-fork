@@ -20,6 +20,9 @@ export function createMobileApi() {
   const emit = (ev) => listeners.forEach((fn) => fn(ev));
   tg.on('event', emit);
 
+  // Saiu da tela: o Android pode encerrar o app a qualquer momento, então o progresso pendente sobe agora.
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) sync.flush(); });
+
   const api = {
     state: async () => ({
       base: SW_BASE,
@@ -61,6 +64,8 @@ export function createMobileApi() {
     remoteTvList: () => sync.remoteList(),
     remoteCmdPut: (tvId, data) => sync.remotePut('cmd', tvId, data),
     remoteCmdGet: (tvId) => sync.remoteGet('cmd', tvId),
+    remoteWakePut: (data) => sync.remotePut('wake', '', data),
+    remoteWakeGet: () => sync.remoteGet('wake', ''),
     acceptLoginToken: (token) => tg.acceptLoginToken(token),
     listSessions: () => tg.listSessions(),
     endSession: (hash) => tg.endSession(hash),
