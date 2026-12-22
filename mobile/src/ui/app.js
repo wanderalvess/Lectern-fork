@@ -2,6 +2,7 @@ import { SW_BASE } from '../adapters/swbase.js';
 import { mt } from './i18n-mobile.js';
 import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS, cleanName } from './tmdb.js';
 import { icons } from './icons.js';
+import { welcomeArt, welcomeStart } from './welcome.js';
 import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
 import { photosHtml, photosBind, photosLoad, photosViewerClose, photosViewerOpen } from './photos.js';
@@ -313,8 +314,6 @@ api.onEvent(async (ev) => {
 // 'lectern-setup': 'pending' das boas-vindas até o fim de "Montar sua biblioteca" + preferências; depois 'done'.
 // 'lectern-tips': dicas do Início que ainda faltam mostrar (só para quem passou pelo fluxo ou pediu para refazer).
 const setupPending = () => !TV && localStorage.getItem('lectern-setup') === 'pending'; // na TV não há "Montar sua biblioteca": isso se faz no celular
-const heroFeatures = () => [['video', 'm.hero.f1', 'm.hero.f1d'], ['reading', 'm.hero.f2', 'm.hero.f2d'], ['spark', 'm.hero.f3', 'm.hero.f3d']]
-  .map(([ic, ti, de]) => `<li><span class="m-feat-ic">${icons[ic](20)}</span><span><b>${t(ti)}</b><small>${t(de)}</small></span></li>`).join('');
 const heroBlock = () => `<div class="m-hero-brand"><div class="m-login-mark big">${icons.play(36)}</div><div class="m-login-name">Lectern</div><p class="m-hero-tag">${t('m.hero.tag')}</p></div>`;
 const smallBrand = () => `<div class="m-login-brand"><div class="m-login-mark">${icons.play(30)}</div><div class="m-login-name">Lectern</div></div>`;
 const howBlock = () => `<ol class="m-ob-steps"><li>${t('m.ob.how.s1')}</li><li>${t('m.ob.how.s2')}</li><li>${t('m.ob.how.s3')}</li></ol>
@@ -324,9 +323,27 @@ const bindLangSeg = (again) => root.querySelectorAll('[data-ob-lang]').forEach((
   el.onclick = async () => { state.lang = el.dataset.obLang; try { state.settings = await api.setSettings({ lang: state.lang }); } catch {} again(); };
 });
 
-// Antes do login: 'welcome' (uma tela só), 'how' (como funciona) e 'keys' (guia das chaves, aberto pelo login).
-function renderOnboard() {
-  const v = state.onboard;
+function renderWelcome() {
+  root.innerHTML = `
+    <div class="m-app no-tabs m-page wl">
+      <header class="wl-top"><div class="wl-brand"><span class="m-login-mark">${icons.play(18)}</span>Lectern</div>${langSeg()}</header>
+      <main class="wl-main">
+        ${welcomeArt(state.lang, !state.wlPlayed)}
+        <div class="wl-text">
+          <h1 class="wl-title">${t('m.wl.t')}</h1>
+          <p class="wl-sub">${t('m.wl.d')}</p>
+          <div class="wl-cta">
+            <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
+            <button id="ob-how" class="m-link">${t('m.ob.how.t')}</button>
+          </div>
+          <p class="wl-note">${t('m.wl.p')}</p>
+        </div>
+      </main>
+    </div>`;
+  state.wlPlayed = true;
+  welcomeStart(root);
+}
+function renderObCard(v) {
   const card = v === 'keys' ? `
         <h1 class="m-login-title">${t('m.ob.3.t')}</h1>
         <div class="m-stack"><div class="m-ob-ic">${icons.key(34)}</div><p class="m-login-sub">${t('m.ob.3.d')}</p>
@@ -335,25 +352,22 @@ function renderOnboard() {
           <p class="m-muted">${t('m.ob.3.note')}</p>
           <button id="ob-back" class="m-btn">${t('m.ob.back')}</button>
         </div>`
-    : v === 'how' ? `
+    : `
         <h1 class="m-login-title">${t('m.ob.how.t')}</h1>
         <div class="m-stack">${howBlock()}
           <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
           <button id="ob-back" class="m-link" style="align-self:center">${t('m.ob.back')}</button>
-        </div>`
-    : `
-        <h1 class="m-login-title">${t('m.ob.1.t')}</h1>
-        <p class="m-login-sub">${t('m.ob.1.d')}</p>
-        <div class="m-stack"><ul class="m-feats">${heroFeatures()}</ul>
-          <button id="ob-next" class="m-btn">${t('m.ob.enter')}</button>
-          <button id="ob-how" class="m-link" style="align-self:center">${t('m.ob.how.t')}</button>
         </div>`;
   root.innerHTML = `
     <div class="m-app no-tabs m-page m-login">
-      ${v === 'welcome' ? heroBlock() : smallBrand()}
+      ${smallBrand()}
       <div class="m-login-card">${card}</div>
-      ${v === 'welcome' ? langSeg() : ''}
     </div>`;
+}
+// Antes do login: 'welcome' (uma tela só), 'how' (como funciona) e 'keys' (guia das chaves, aberto pelo login).
+function renderOnboard() {
+  const v = state.onboard;
+  if (v === 'welcome') renderWelcome(); else renderObCard(v);
   window.scrollTo(0, 0);
   const enter = () => {
     if (!TV && !localStorage.getItem('lectern-onboarded')) localStorage.setItem('lectern-setup', 'pending'); // conta nova neste aparelho: segue o fluxo depois do login
@@ -2035,7 +2049,7 @@ function remoteTryPlay(v) {
 }
 async function remoteTvPlay(a) {
   const c = state.courses.find((x) => String(x.id) === a.c);
-  if (!c || state.setup || document.querySelector('.m-login, .tvq')) return; // canal que esta TV não tem, ou TV ainda no login
+  if (!c || state.setup || document.querySelector('.m-login, .wl, .tvq')) return; // canal que esta TV não tem, ou TV ainda no login
   closeSheet();
   let lessons = (state.cachedLessons || {})[c.id] || (state.activeCourse === c ? state.lessons : null);
   if (!lessons || !lessons.some((x) => String(x.id) === a.l)) {
@@ -2099,7 +2113,7 @@ function remoteChanged(kind) {
 function remoteBarSync() {
   if (TV || !remoteClient) return;
   const tv = remoteClient.tvs().find((x) => x.state.st !== 'idle');
-  const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login');
+  const show = !!tv && !state.playerLesson && !state.setup && !document.body.classList.contains('cr-open') && !document.querySelector('.m-login, .wl');
   let el = document.getElementById('m-tvbar');
   document.body.classList.toggle('has-tvbar', show);
   if (!show) { if (el) el.remove(); return; }
@@ -3181,7 +3195,7 @@ try { CapApp.addListener('backButton', () => { if (!goBack()) CapApp.exitApp(); 
 
 // Modo TV: qual tela está aberta (para lembrar o foco de cada uma) e onde o foco começa.
 function tvScreen() {
-  if (document.querySelector('.m-login, .tvq')) return 'login:' + (state.onboard || [state.loginStep, state.loginVia, state.loginKind].join('.'));
+  if (document.querySelector('.m-login, .wl, .tvq')) return 'login:' + (state.onboard || [state.loginStep, state.loginVia, state.loginKind].join('.'));
   if (state.setup) return 'setup';
   if (state.playerLesson) return 'player';
   if (state.activeCourse) return 'course:' + state.activeCourse.id;
