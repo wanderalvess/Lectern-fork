@@ -11,6 +11,7 @@ function createDefaultData(d = {}) {
     dismissed: d.dismissed || {},
     drive: d.drive || { folders: [] },
     local: d.local || { folders: [] }, // pastas de vídeos deste computador (não sincroniza)
+    pcs: d.pcs || {}, // celular: computadores da conta que oferecem vídeos (não sincroniza)
     index: d.index || {},
     sync: d.sync || {},
     library: d.library || {},

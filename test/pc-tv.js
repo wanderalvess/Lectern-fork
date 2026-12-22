@@ -59,6 +59,77 @@ ok('pc: pasta vira curso, subpasta vira seção e só vídeo entra', async () =>
   store.flush();
 });
 
+// ---------------- Vídeos do computador no celular (rede local) ----------------
+ok('pc no celular: lista e vídeo chegam cifrados, só para quem tem a chave da conta', async () => {
+  const { PcShare, shareId } = require('../src/pc-share');
+  const L = require('../core/pc-link'), R = require('../core/tv-remote');
+  const { createPcSource } = await import('../mobile/src/adapters/pc.js');
+  const { root, put } = localFixture('videos-celular');
+  const bytes = crypto.randomBytes(1300000);
+  put('Viagens/praia secreta.mp4', bytes); put('1 um.mp4', bytes.subarray(0, 700)); put('senhas.txt', 'x');
+  const store = new Store(path.join(tmp, 'share-store')), local = new LocalService({ store });
+  const cid = local.addFolder(root); await local.getLessons(cid);
+  const docs = {}, active = [];
+  let on = false;
+  const share = new PcShare({ local, store, ips: () => ['127.0.0.1'], enabled: () => on, onActive: (x) => active.push(x), sync: { remotePut: async (k, id, d) => { docs[`${k}/${id}`] = JSON.parse(JSON.stringify(d)); } } });
+  const wire = [], events = [];
+  let net = true, clock = 0;
+  const transport = async ({ host, port, path: p }) => { if (!net) throw new Error('sem rede'); const r = await request('GET', `http://${host}:${port}${p}`); wire.push(p, r.body.toString('latin1')); return { status: r.status, body: new Uint8Array(r.body) }; };
+  const phone = { data: { pcs: {}, lessons: {}, hidden: {} }, save() {} };
+  const pc = createPcSource({ store: phone, transport, emit: (e) => events.push(e), now: () => Date.now() + clock });
+  const key = 'tv/' + shareId(), list = () => Object.entries(docs).map(([k, d]) => ({ ...d, id: k.slice(3) }));
+  const until = async (fn, what) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > 5000) throw new Error('tempo esgotado: ' + what); await new Promise((r) => setTimeout(r, 10)); } };
+  const read = async (a, b) => { const out = []; for await (const x of pc.streamRange(cid, vid, a, b)) out.push(x); return Buffer.concat(out); };
+  let vid;
+  try {
+    await share.check();
+    assert.ok(!docs[key] && !share.server, 'opção desligada: nada na conta e nenhuma porta aberta');
+    on = true; await share.check();
+    assert.ok(R.validTvId(shareId()));
+    assert.deepStrictEqual(R.trackPresence({}, list(), Date.now()).alive, [], 'celular antigo não vê o computador como TV');
+    assert.ok(!/videos-celular|praia|senhas/.test(JSON.stringify(docs)), 'nenhum nome vai para a conta');
+    const tvDoc = { id: 'T'.repeat(22), name: 'Sala (PC)', via: shareId() };
+    assert.deepStrictEqual(pc.see([...list(), tvDoc]), [tvDoc], 'o registro do computador não aparece entre as TVs');
+    await until(() => events.length, 'lista de pastas');
+    const [c] = pc.listCourses();
+    assert.deepStrictEqual([c.id, c.title, c.kind, c.count, c.pcOn, c.pcId], [cid, 'videos-celular', 'video', 2, true, shareId()]);
+    const ls = await pc.getLessons(cid);
+    assert.deepStrictEqual(ls.map((l) => [l.title, l.section]), [['1 um', ''], ['praia secreta', 'Viagens']]);
+    assert.ok(!JSON.stringify(ls).includes('"rel"'));
+    vid = ls[1].id;
+    for (const [a, b] of [[0, 1299999], [0, 0], [524287, 524288], [1299990, 1299999]]) assert.ok((await read(a, b)).equals(bytes.subarray(a, b + 1)), `trecho ${a}-${b}`);
+    const parts = []; for await (const x of pc.downloadChunks(cid, vid, 1)) parts.push(x);
+    assert.deepStrictEqual(parts.map((x) => [x.i, x.size, x.chunk]), [[1, 1300000, L.PIECE], [2, 1300000, L.PIECE]]);
+    assert.ok(Buffer.concat(parts.map((x) => x.buf)).equals(bytes.subarray(L.PIECE)), 'download continua de onde parou');
+    assert.deepStrictEqual(active, [true], 'o computador não suspende enquanto o celular assiste');
+    const seen = wire.join('');
+    assert.ok(!/praia|videos-celular/.test(seen) && !seen.includes(bytes.subarray(0, 64).toString('latin1')) && !seen.includes(docs[key].pc.key), 'quem espia a rede não vê títulos, vídeo nem chave');
+    // sem a chave certa não há resposta
+    const base = `http://127.0.0.1:${docs[key].pc.port}`, good = await L.signedPath(await L.linkKeys(docs[key].pc.key), '/lib', Date.now());
+    const bad = await L.signedPath(await L.linkKeys('b'.repeat(64)), '/lib', Date.now());
+    for (const u of ['/lib', bad.url, good.url.replace('/lib', `/c/${encodeURIComponent(cid)}`), good.url.replace(/t=\d/, 't=9')]) assert.strictEqual((await request('GET', base + u)).status, 404, u);
+    assert.strictEqual((await request('GET', base + good.url)).status, 200);
+    await assert.rejects(pc.getLessons('pc:naoexiste'));
+    // relógios diferentes
+    clock = -3 * 3600000; assert.strictEqual((await pc.getLessons(cid)).length, 2); clock = 0;
+    // computador fora do ar: fica a lista guardada; volta sozinho
+    net = false; events.length = 0;
+    assert.strictEqual((await pc.getLessons(cid)).length, 2); assert.strictEqual(pc.listCourses()[0].pcOn, false);
+    assert.ok(events.some((e) => e.type === 'pc-state' && !e.on));
+    await assert.rejects(read(0, 10), /PC_OFF/);
+    net = true; await pc.getLessons(cid); assert.strictEqual(pc.listCourses()[0].pcOn, true);
+    fs.unlinkSync(path.join(root, 'Viagens', 'praia secreta.mp4')); await assert.rejects(read(0, 10), /PC_GONE/);
+    // endereço de fora da rede local é ignorado
+    assert.deepStrictEqual(['192.168.0.5', '10.1.1.1', '172.20.0.1', '8.8.8.8', '172.40.0.1', '192.168.0.5.x', 'casa'].map(L.isLanIp), [true, true, true, false, false, false, false]);
+    // desligar: a chave antiga deixa de valer e o celular esquece a pasta
+    const oldKey = docs[key].pc.key;
+    on = false; await share.check();
+    assert.ok(!docs[key].pc && !share.server);
+    pc.see(list()); assert.deepStrictEqual(pc.listCourses(), []);
+    on = true; await share.check(); assert.notStrictEqual(docs[key].pc.key, oldKey);
+  } finally { share.stop(); store.flush(); }
+});
+
 // ---------------- Celular -> computador -> TV ----------------
 const { CastBridge, bridgeId } = require('../src/cast-bridge');
 ok('ponte: celular manda, o computador repassa à TV DLNA e devolve estado e progresso', async () => {

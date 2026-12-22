@@ -2,10 +2,11 @@
 // O SW recebe `Range: bytes=a-b`, pede os bytes aqui e devolve 206 ao <video>.
 // Itens baixados (ui/downloads.js) são lidos do arquivo do aparelho em vez do Telegram.
 import { dlLocal, dlRead } from '../ui/downloads.js';
+import { isPcId } from './pc.js';
 
 // Atende um pedido de Range do Service Worker como um stream: manda o cabeçalho (`head`) e
 // depois um pedaço por `pull` do SW (contrapressão), até o fim do intervalo ou `cancel`.
-async function serveRange(tg, port, courseId, lessonId, range) {
+async function serveRange(tg, pc, port, courseId, lessonId, range) {
   let cancelled = false;
   let credits = 0;
   let pumping = false;
@@ -45,6 +46,7 @@ async function serveRange(tg, port, courseId, lessonId, range) {
     const local = dlLocal(courseId, lessonId);
     let total, mime;
     if (local) { total = Number(local.size); mime = local.mime; }
+    else if (isPcId(courseId)) ({ size: total, mime } = await pc.mediaInfo(courseId, lessonId));
     else {
       const msg = await tg.getMessage(courseId, lessonId);
       const doc = msg && msg.media && msg.media.document;
@@ -67,7 +69,7 @@ async function serveRange(tg, port, courseId, lessonId, range) {
       return port.postMessage({ type: 'head', ok: false, status: 416, error: 'Range Not Satisfiable' });
     }
 
-    it = (local ? dlRead(local, start, end) : tg.streamRange(courseId, lessonId, start, end))[Symbol.asyncIterator]();
+    it = (local ? dlRead(local, start, end) : (isPcId(courseId) ? pc : tg).streamRange(courseId, lessonId, start, end))[Symbol.asyncIterator]();
     port.postMessage({
       type: 'head',
       ok: true,
@@ -85,7 +87,7 @@ async function serveRange(tg, port, courseId, lessonId, range) {
   }
 }
 
-export function attachMediaBridge(tg) {
+export function attachMediaBridge(tg, pc) {
   if (!('serviceWorker' in navigator)) return;
 
   navigator.serviceWorker.addEventListener('message', async (event) => {
@@ -108,6 +110,6 @@ export function attachMediaBridge(tg) {
     if (event.data.type !== 'tg-range-request') return;
 
     const { courseId, lessonId, range } = event.data;
-    serveRange(tg, port, courseId, lessonId, range);
+    serveRange(tg, pc, port, courseId, lessonId, range);
   });
 }

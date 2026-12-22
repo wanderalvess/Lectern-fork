@@ -9,7 +9,7 @@ import { Capacitor } from '@capacitor/core';
 import { detectTv } from './ui/tv-focus.js';
 
 async function boot() {
-  const { tg, store } = createMobileApi();
+  const { tg, store, pc } = createMobileApi();
   attachCellularGuard(store);
   // Versão web em computador/Android: downloads offline guardados no navegador (iPhone e TV não têm como).
   if (Capacitor.getPlatform() === 'web' && !detectTv() && !window.__lecternDlBackend && webDownloadsSupported()) installWebDownloads();
@@ -21,7 +21,7 @@ async function boot() {
     try {
       await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js');
       await navigator.serviceWorker.ready;
-      attachMediaBridge(tg);
+      attachMediaBridge(tg, pc);
     } catch (err) {
       console.warn('SW registration failed:', err);
     }

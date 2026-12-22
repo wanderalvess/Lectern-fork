@@ -4,7 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
-    ['3.5.6', 'TVs pelo computador', [
+    ['3.6.0', 'Vídeos do computador no celular', [
+      'As pastas de "Vídeos do PC" aparecem na aba Vídeos (app Android): assista no celular, baixe ou mande para a TV. Ligue a opção em Conta online no Lectern do computador (versão 1.6.0) e use o mesmo Wi-Fi.',
+      'Conta e Bibliotecas ajustadas para telas estreitas.',
       'O celular encontra também as TVs ligadas ao Lectern do computador (versão 1.5.0), de várias marcas, em "Tocar na TV".',
       'Ao abrir o app, uma TV parada há muito tempo volta a aparecer em até cerca de meio minuto.',
       'O progresso também sobe para a conta quando você sai do app, e o app usa menos a internet.',
@@ -56,7 +58,9 @@ const NOTES = {
     ]],
   ],
   en: [
-    ['3.5.6', 'TVs through your computer', [
+    ['3.6.0', 'Computer videos on your phone', [
+      'The "PC videos" folders show up in the Videos tab (Android app): watch on the phone, download or send to the TV. Turn on the option in Online account in Lectern on the computer (version 1.6.0) and use the same Wi-Fi.',
+      'Account and Libraries adjusted for narrow screens.',
       'The phone also finds TVs of many brands connected through Lectern on your computer (version 1.5.0) in "Play on TV".',
       'When you open the app, a TV idle for a long time shows up again within about half a minute.',
       'Progress is also sent to your account when you leave the app, and the app uses less data.',
@@ -108,7 +112,9 @@ const NOTES = {
     ]],
   ],
   es: [
-    ['3.5.6', 'TVs a través del equipo', [
+    ['3.6.0', 'Videos del equipo en el móvil', [
+      'Las carpetas de "Videos del PC" aparecen en la pestaña Videos (app Android): mira en el móvil, descarga o envía a la TV. Activa la opción en Cuenta en línea en Lectern del equipo (versión 1.6.0) y usa la misma red Wi-Fi.',
+      'Cuenta y Bibliotecas ajustadas para pantallas estrechas.',
       'El móvil también encuentra TVs de varias marcas conectadas al Lectern del equipo (versión 1.5.0) en "Reproducir en la TV".',
       'Al abrir la app, una TV inactiva desde hace mucho vuelve a aparecer en cerca de medio minuto.',
       'El progreso también se envía a la cuenta al salir de la app, y la app usa menos datos.',

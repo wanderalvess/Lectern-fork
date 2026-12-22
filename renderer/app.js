@@ -658,6 +658,7 @@ async function renderAccount() {
        <p class="muted" style="margin:0 0 6px"><small>${esc(tgTxt)}</small></p>
        <p class="muted" id="accVerified" style="margin:0 0 12px"><small>${esc(t(verified ? 'acc.verified' : 'acc.unverified'))}</small>${verified ? '' : ` <button class="btn link" id="accVerify">${esc(t('acc.verifySend'))}</button>`}</p>
        <label class="check" style="margin:0 0 4px"><input type="checkbox" id="accBridge" ${state.settings.tvBridge ? 'checked' : ''}> <span>${esc(t('bridge.opt'))}</span></label><p class="muted"><small>${esc(t('bridge.help'))}</small></p>
+       <label class="check" style="margin:0 0 4px"><input type="checkbox" id="accShare" ${state.settings.pcShare ? 'checked' : ''}> <span>${esc(t('share.opt'))}</span></label><p class="muted"><small>${esc(t('share.help'))}</small></p>
        <p class="muted" style="margin-bottom:4px">${esc(t('acc.phoneLabel'))}</p><div class="row" style="gap:8px;margin-bottom:12px"><input id="accPhone" type="tel" autocomplete="tel" placeholder="+5511999999999" style="flex:1"><button class="btn" id="accPhoneSave">${esc(t('acc.phoneSave'))}</button></div>
        <div class="row" style="gap:8px"><button class="btn primary" id="accSync">${esc(t('acc.sync'))}</button><button class="btn" id="accOut">${esc(t('acc.signout'))}</button><button class="btn" id="accForget">${esc(t('acc.forgetPhone'))}</button></div>
        <p class="muted" style="margin:16px 0 4px">${esc(t('acc.changePass'))}</p><div class="row" style="gap:8px"><span class="pw" style="flex:1"><input id="accNewPass" type="password" autocomplete="new-password" placeholder="${esc(t('acc.newPass'))}">${eyeBtn('accNewPass')}</span><button class="btn" id="accChangePass">${esc(t('acc.changePass'))}</button></div>
@@ -686,6 +687,7 @@ async function renderAccount() {
     btn.disabled = false;
   };
   if ($('#accBridge')) $('#accBridge').onchange = async (e) => { state.settings = await api.setSettings({ tvBridge: e.target.checked }); };
+  if ($('#accShare')) $('#accShare').onchange = async (e) => { state.settings = await api.setSettings({ pcShare: e.target.checked }); };
   if ($('#accGo')) {
     const err = (key) => { $('#accOk').textContent = ''; $('#accErr').textContent = key ? t(key) : ''; return !key; };
     $('#accEmail').oninput = (e) => { state.accEmail = e.target.value; };

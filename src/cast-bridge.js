@@ -115,7 +115,7 @@ class CastBridge {
     tv.beat = Math.max(tv.beat + 1, now);
     tv.pubAt = now;
     tv.sig = stateSig(state, this.session ? this.session.jump : 0);
-    const doc = { name: `${tv.dev.name} (PC)`.slice(0, 60), beat: tv.beat, at: now, state, ack: tv.lastN || 0, ...(off ? { off: true } : {}) };
+    const doc = { name: `${tv.dev.name} (PC)`.slice(0, 60), beat: tv.beat, at: now, state, ack: tv.lastN || 0, via: bridgeId('lectern-pc-share'), ...(off ? { off: true } : {}) };
     try { await this.sync.remotePut('tv', tv.id, doc); } catch { /* sem rede: o próximo sinal de vida corrige */ }
   }
 

@@ -116,7 +116,12 @@ const courseDismissed = (courseId) => ((state.dismissed || {})[courseId] || 0) >
 const courseStarted = (courseId) => Object.keys(state.progress[courseId] || {}).length > 0;
 const fmtLong = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
 
+const isPc = (courseId) => String(courseId).startsWith('pc:');
+// O TMDB recebe o título: dos vídeos do computador, só o das pastas marcadas como filmes.
+const tmdbFor = (c) => state.hasTmdb && !(isPc(c.id) && c.kind !== 'movie');
+const lessonBy = (id) => state.lessons.find((x) => String(x.id) === String(id));
 function avatarUrl(courseId, big = true) {
+  if (isPc(courseId)) return BLANK_POSTER; // pasta do computador não tem foto: fica o degradê com as iniciais
   return `${state.base}/${big ? 'A' : 'a'}/${encodeURIComponent(courseId)}`;
 }
 
@@ -267,6 +272,17 @@ function startTgLogin() {
 const onQrScreen = () => state.loginVia === 'qr' && state.loginStep === 2 && !state.onboard && !!document.querySelector('.tvq');
 
 api.onEvent(async (ev) => {
+  // computador da conta: as pastas dele chegaram, mudaram ou ele saiu do ar
+  if (ev.type === 'pc-courses' || ev.type === 'pc-state') {
+    if (!api.pcCourses || state.offline) return;
+    const old = state.courses.filter((c) => isPc(c.id)), pcs = api.pcCourses();
+    if (JSON.stringify(pcs) === JSON.stringify(old)) return;
+    const keep = new Map(old.map((c) => [c.id, c])); // o canal aberto guarda a referência: atualiza no lugar
+    state.courses = [...state.courses.filter((c) => !isPc(c.id)), ...pcs.map((c) => Object.assign(keep.get(c.id) || {}, c))];
+    const typing = document.activeElement && document.activeElement.matches('input, textarea, select');
+    if (!state.playerLesson && !state.setup && !state.onboard && !typing && !document.getElementById('m-sheet') && !document.body.classList.contains('cr-open') && document.querySelector('.m-tabs, #l-search')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+    return;
+  }
   if (ev.type === 'course-index' || ev.type === 'course-count') {
     const c = state.courses.find((x) => x.id === ev.id);
     if (c) {
@@ -380,7 +396,7 @@ function finishSetup() {
   render();
 }
 const SETUP_ORDER = ['course', 'movie', 'series', 'anime', 'video', 'sports', 'comic', 'book', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio', 'none'];
-const setupList = () => state.courses.filter((c) => !c.hidden);
+const setupList = () => state.courses.filter((c) => !c.hidden && !isPc(c.id));
 // Tipo de cada canal nesta etapa: o que a pessoa ajustou aqui, senão a sugestão.
 function setupPick(c) {
   return state.setup.touched[c.id] || suggestKind({ ...c, hasIndex: c.hasIndex || (c.index === true && !c.library) }, selKind(c));
@@ -927,6 +943,7 @@ function cardHtml(c, cls) {
 }
 function channelStatus(c) {
   if (c.hidden) return 'hidden';
+  if (c.kind === 'comic' || isFeed(c) || c.kind === 'photos' || c.kind === 'audio') return 'shown'; // aparece em Leitura ou Explorar
   if (c.index == null) return 'checking';
   if (c.index !== true) return 'other';
   if (c.count === 0) return 'noVideos';
@@ -1164,7 +1181,7 @@ function renderTvSearch() {
 function selKind(c) {
   if (c.kind === 'comic') return c.reading === 'book' ? 'book' : 'comic';
   if (isFeed(c) || c.kind === 'photos' || c.kind === 'audio') return c.kind;
-  if (c.library && KINDS.includes(c.kind)) return c.kind;
+  if ((c.library || isPc(c.id)) && KINDS.includes(c.kind)) return c.kind;
   if (c.hasIndex && c.kind === 'course') return 'course';
   return 'none';
 }
@@ -1277,7 +1294,7 @@ function renderLibraries() {
         ${list.map((c) => {
           const status = channelStatus(c);
           const k = selKind(c);
-          const meta = [k !== 'none' ? t('m.kind.' + k) : '', c.count && k !== 'comic' && k !== 'book' ? t(countKey(c), { n: c.count }) : ''].filter(Boolean).join(' · ');
+          const meta = [isPc(c.id) ? c.pcName : k !== 'none' ? t('m.kind.' + k) : '', c.count && k !== 'comic' && k !== 'book' ? t(countKey(c), { n: c.count }) : ''].filter(Boolean).join(' · ');
           return `
             <div class="m-chan ${c.hidden ? 'is-hidden' : ''}">
               <div class="m-chan-top">
@@ -1285,11 +1302,11 @@ function renderLibraries() {
                 <div class="m-chan-info">
                   <div class="m-chan-title">${esc(c.title)}</div>
                   ${meta ? `<div class="m-chan-meta">${esc(meta)}</div>` : ''}
-                  <div class="m-chan-status s-${status}">${t(status === 'course' && k !== 'course' ? 'm.lib.status.indexed' : 'm.lib.status.' + status)}</div>
+                  <div class="m-chan-status s-${isPc(c.id) && !c.hidden && !c.pcOn ? 'other' : status}">${isPc(c.id) && !c.hidden ? t(c.pcOn ? 'm.pc.on' : 'm.pc.off') : t(status === 'course' && k !== 'course' ? 'm.lib.status.indexed' : 'm.lib.status.' + status)}</div>
                 </div>
               </div>
               <div class="m-chan-actions">
-                <button class="m-kindbtn" data-kind-open="${esc(c.id)}" aria-haspopup="dialog"><span>${t('m.kind.' + k)}</span>${icons.chev()}</button>
+                ${isPc(c.id) ? `<small class="lib-pckind">${t('m.pc.kind', { kind: t('m.kind.' + k) })}</small>` : `<button class="m-kindbtn" data-kind-open="${esc(c.id)}" aria-haspopup="dialog"><span>${t('m.kind.' + k)}</span>${icons.chev()}</button>`}
                 <button class="m-icon-btn lib-hide${c.hidden ? ' on' : ''}" data-hide-id="${esc(c.id)}" data-hide-to="${c.hidden ? 'show' : 'hide'}" title="${t(c.hidden ? 'm.lib.show' : 'm.lib.hide')}" aria-label="${t(c.hidden ? 'm.lib.show' : 'm.lib.hide')}">${icons.eye()}</button>
               </div>
             </div>
@@ -1330,7 +1347,7 @@ function storageHtml() {
   return `
     ${settingRow(t('m.store.total', { size: fmtBytes(total) }), `${t('m.store.totalHint')}${dlSupported() ? ` <span id="store-free"></span>` : ''}`, `<button id="btn-store-all" class="m-btn secondary sm" ${total ? '' : 'disabled'}>${t('m.store.clearAll')}</button>`)}
     ${total ? `<div class="acc-pad"><div class="m-store-bar">${rows.filter((r) => r[2]).map(([k, , size]) => `<i style="width:${Math.max(1, size / total * 100).toFixed(1)}%;background:${COLORS[k]}"></i>`).join('')}</div></div>` : ''}
-    ${rows.map(([k, label, size, hint]) => settingRow(`<span style="color:${COLORS[k]}">●</span> ${esc(label)} · <b>${fmtBytes(size)}</b>`, esc(hint), `<button class="m-link" data-store-clear="${k}" ${size ? '' : 'disabled'}>${t('m.cache.clearOne')}</button>`)).join('')}
+    ${rows.map(([k, label, size, hint]) => settingRow(`<span class="store-t"><span style="color:${COLORS[k]}">●</span> ${esc(label)} · <b>${fmtBytes(size).replace(' ', '&nbsp;')}</b></span>`, esc(hint), `<button class="m-link" data-store-clear="${k}" ${size ? '' : 'disabled'}>${t('m.cache.clearOne')}</button>`)).join('')}
     ${dlSupported() ? settingRow(t('m.dl.wifiOnly'), t('m.dl.wifiOnlyHint'), sw(dlWifiOnly())) : ''}
     ${dls.length ? `<div class="acc-pad" id="dl-list">${downloadsListHtml(dls)}</div>` : ''}
     ${cacheSize() ? `<div class="acc-pad"><div class="m-dl-head">${t('m.store.comics')}</div></div><div id="cache-list" class="acc-list">${cacheListHtml()}</div>` : ''}
@@ -1427,7 +1444,7 @@ function renderAccount() {
       <div class="m-sec-label">${t('m.account.syncTitle')}</div>
       <div class="${loggedSync ? 'm-group acc-group' : 'm-box'}">
         ${loggedSync ? `
-          ${settingRow(`<span class="m-dot ok"></span> ${esc(state.sync.email)}`, state.sync.lastSync ? t('m.account.lastSync', { time: agoText(state.sync.lastSync) }) : '', `<button id="btn-sync-now" class="m-btn sm">${t('m.account.syncNow')}</button>`)}
+          ${settingRow(`<span class="m-dot ok"></span> <span class="acc-mail">${esc(state.sync.email)}</span>`, state.sync.lastSync ? t('m.account.lastSync', { time: agoText(state.sync.lastSync) }) : '', `<button id="btn-sync-now" class="m-btn sm">${t('m.account.syncNow')}</button>`)}
           <div id="sync-msg" class="acc-msg">${state.sync.error ? `<span class="m-err">${esc(t('m.account.syncErr', { msg: state.sync.error }))}</span>` : ''}</div>
           ${settingRow(t('m.account.summary').replace(/:\s*$/, ''), esc(accSummaryText()), '')}
           ${state.sync.verified ? settingRow(t('m.account.verified'), '', '') : settingRow(t('m.account.unverified'), '', `<button id="btn-verify" class="m-btn secondary sm">${t('m.account.verifySend')}</button>`)}
@@ -1677,7 +1694,7 @@ async function openNotes(c, l, video) {
 async function openInfo(c, l) {
   const isFilm = c.kind === 'movie' || c.kind === 'video';
   let ti = null;
-  if (state.hasTmdb) {
+  if (tmdbFor(c)) {
     if (isFilm) ti = tmdbInfo(l, lessonInfo(l).year);
     else ti = await Promise.race([loadTv(api, showName(c.title)).catch(() => 0), new Promise((r) => setTimeout(() => r(0), 4000))]) || null; // série: dados da série inteira
   }
@@ -1875,7 +1892,8 @@ function renderCourseDetail() {
   const f = state.lessonFilter;
   // gêneros do TMDB, sem repetir os que já aparecem como seções (abas) do canal
   const secNorm = new Set(sections.map(norm));
-  const genreOpts = state.hasTmdb ? tmdbGenres().filter((g) => !secNorm.has(norm(g))) : [];
+  const hasTmdb = tmdbFor(c);
+  const genreOpts = hasTmdb ? tmdbGenres().filter((g) => !secNorm.has(norm(g))) : [];
   const years = isFilm ? [...new Set(state.lessons.map((l) => lessonInfo(l).year).filter(Boolean))].sort((a, b) => b - a) : [];
   if (isFilm) {
     if (f.lang) visible = visible.filter((l) => lessonInfo(l).lang === f.lang);
@@ -1886,14 +1904,15 @@ function renderCourseDetail() {
   }
   if (isFilm) {
     visible = visible.slice();
-    const by = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, az: (a, b) => a.title.localeCompare(b.title, 'pt'), year: (a, b) => lessonInfo(b).year - lessonInfo(a).year || b.id - a.id, rate: (a, b) => ((tmdbInfo(b, lessonInfo(b).year) || {}).r || 0) - ((tmdbInfo(a, lessonInfo(a).year) || {}).r || 0), dur: (a, b) => (b.duration || 0) - (a.duration || 0), size: (a, b) => (b.size || 0) - (a.size || 0) };
+    const age = isPc(c.id) ? (l) => l.date || 0 : (l) => l.id; // no Telegram o número da mensagem já é a ordem de chegada
+    const by = { folder: () => 0, new: (a, b) => age(b) - age(a), old: (a, b) => age(a) - age(b), az: (a, b) => a.title.localeCompare(b.title, 'pt', { numeric: isPc(c.id) }), year: (a, b) => lessonInfo(b).year - lessonInfo(a).year || age(b) - age(a), rate: (a, b) => ((tmdbInfo(b, lessonInfo(b).year) || {}).r || 0) - ((tmdbInfo(a, lessonInfo(a).year) || {}).r || 0), dur: (a, b) => (b.duration || 0) - (a.duration || 0), size: (a, b) => (b.size || 0) - (a.size || 0) };
     visible.sort(by[f.sort] || by.new);
   }
   if (TV && isFilm) return renderTvFilms(c, visible, sections);
   const total = visible.length;
   state.dlAllList = visible; // "Baixar todos" vale para a lista filtrada inteira, não só a página mostrada
   visible = visible.slice(0, state.lessonsShown || 200);
-  state._visible = isFilm && state.hasTmdb ? visible : [];
+  state._visible = isFilm && hasTmdb ? visible : [];
   const pct = coursePct(c.id);
   const progMap = state.progress[c.id] || {};
   const doneN = state.lessons.filter((l) => progMap[l.id] && progMap[l.id].done).length;
@@ -1929,17 +1948,18 @@ function renderCourseDetail() {
         ` : ''}
         ${remoteOn() && resumeLesson ? `<button class="m-btn secondary rc-cta" id="btn-tv-play" data-tv-lesson="${resumeLesson.id}">${icons.tv()} ${t('m.rc.play')}</button>` : ''}
 
+        ${isPc(c.id) && !state.loadingLessons && !c.pcOn ? `<p class="m-note" role="status">${t(state.lessons.length ? 'm.pc.offNote' : 'm.pc.offEmpty', { pc: esc(c.pcName || 'PC') })}</p>` : ''}
         <div class="m-searchrow">
           <input id="l-search" class="m-input" placeholder="${t('m.course.search')}" value="${esc(state.lessonsQuery || '')}">
           <button class="m-sq-btn ${state.lessonFav ? 'active' : ''}" id="l-favs" aria-label="${esc(t('m.fav.only'))}" aria-pressed="${!!state.lessonFav}">${FAV_ICON}</button>
         </div>
         <div class="m-chips m-lstat">${[['', 'm.lf.all'], ['inprog', 'm.lf.inprog'], ['done', 'm.lf.done'], ['unseen', 'm.lf.unseen'], ...(dlSupported() && (lst === 'dl' || state.lessons.some((l) => dlGet(c.id, l.id))) ? [['dl', 'm.lf.dl']] : [])].map(([v, k]) => `<button class="m-chip ${lst === v ? 'active' : ''}" data-lstatus="${v}">${tk(c, k)}</button>`).join('')}${dlSupported() && visible.length > 1 ? `<button class="m-chip m-dl-all" id="btn-dl-all">${icons.download()} ${t('m.dl.all')}</button>` : ''}</div>
         ${isFilm ? `<div class="m-filters">
-          <select class="m-input" data-lf="sort" aria-label="${t('m.filter.sort')}">${[['new', 'm.filter.new'], ['old', 'm.filter.old'], ['az', 'm.filter.az'], ['year', 'm.filter.year'], ...(state.hasTmdb ? [['rate', 'm.filter.rate']] : []), ['dur', 'm.filter.dur'], ['size', 'm.filter.size']].map(([v, k]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${t(k)}</option>`).join('')}</select>
+          <select class="m-input" data-lf="sort" aria-label="${t('m.filter.sort')}">${[...(isPc(c.id) ? [['folder', 'm.filter.folder']] : []), ['new', 'm.filter.new'], ['old', 'm.filter.old'], ['az', 'm.filter.az'], ['year', 'm.filter.year'], ...(hasTmdb ? [['rate', 'm.filter.rate']] : []), ['dur', 'm.filter.dur'], ['size', 'm.filter.size']].map(([v, k]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${t(k)}</option>`).join('')}</select>
           <select class="m-input" data-lf="lang"><option value="">${t('m.filter.lang')}</option><option value="dub" ${f.lang === 'dub' ? 'selected' : ''}>${t('m.filter.dub')}</option><option value="leg" ${f.lang === 'leg' ? 'selected' : ''}>${t('m.filter.leg')}</option></select>
           <select class="m-input" data-lf="q"><option value="">${t('m.filter.quality')}</option>${[['4k', '4K'], ['1080', '1080p'], ['720', '720p'], ['sd', 'SD']].map(([v, n]) => `<option value="${v}" ${f.q === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
           ${genreOpts.length ? `<select class="m-input" data-lf="genre"><option value="">${t('m.filter.genre')}</option>${genreOpts.map((g) => `<option ${f.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
-          ${state.hasTmdb ? `<select class="m-input" data-lf="cert"><option value="">${t('m.filter.cert')}</option>${CERTS.map((v) => `<option value="${v}" ${f.cert === v ? 'selected' : ''}>${v === 'L' ? t('m.filter.certL') : v + '+'}</option>`).join('')}</select>` : ''}
+          ${hasTmdb ? `<select class="m-input" data-lf="cert"><option value="">${t('m.filter.cert')}</option>${CERTS.map((v) => `<option value="${v}" ${f.cert === v ? 'selected' : ''}>${v === 'L' ? t('m.filter.certL') : v + '+'}</option>`).join('')}</select>` : ''}
           <select class="m-input" data-lf="year"><option value="">${t('m.filter.anyYear')}</option>${years.map((y) => `<option ${f.year === String(y) ? 'selected' : ''}>${y}</option>`).join('')}</select>
         </div>` : ''}
         ${sections.length ? `
@@ -1955,7 +1975,7 @@ function renderCourseDetail() {
             const p = progMap[l.id];
             const epN = state.lessons.indexOf(l) + 1;
             const cur = !isFilm && resumeLesson && l === resumeLesson && startedAny && !(p && p.done);
-            const ti = isFilm && state.hasTmdb ? tmdbInfo(l, lessonInfo(l).year) : null;
+            const ti = isFilm && hasTmdb ? tmdbInfo(l, lessonInfo(l).year) : null;
             const lp = p && p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0;
             return `
               <div class="m-lesson${cur ? ' current' : ''}${p?.done ? ' seen' : ''}" data-play-lesson="${l.id}">
@@ -1999,7 +2019,9 @@ function renderCourseDetail() {
 // Regras puras em tv-remote.js, laços em remote.js. Na TV: `remoteHost` atende comandos e publica o que está tocando.
 // No celular: `remoteClient` descobre as TVs ligadas; "Tocar na TV" manda o vídeo e abre a folha de controle.
 let remoteHost = null, remoteClient = null, remoteBlocked = false, remoteSheetPaint = null;
-const remoteOn = () => !TV && !!remoteClient && remoteClient.tvs().length > 0;
+// TVs que conseguem tocar este canal: vídeo do computador só pelas TVs que aquele computador atende (`via`).
+const remoteTvs = (c) => (TV || !remoteClient ? [] : remoteClient.tvs().filter((tv) => !c || !isPc(c.id) || tv.via === c.pcId));
+const remoteOn = () => remoteTvs(state.activeCourse).length > 0;
 function remoteStart() {
   if (!api.remoteTvPut) return;
   if (TV) {
@@ -2114,7 +2136,7 @@ function remoteNoneSheet(then) {
   const acc = !!(state.sync && state.sync.email);
   openSheet(`<div class="m-sheet-head"><div><h3>${t('m.rc.play')}</h3></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
     <p class="m-muted" style="margin:6px 0 4px" role="status"><b id="rc-none">${t(acc ? 'm.rc.looking' : 'm.rc.none')}</b></p>
-    <p class="m-muted" style="margin:4px 0">${t('m.rc.rowHint')}</p>
+    <p class="m-muted" style="margin:4px 0">${t(state.activeCourse && isPc(state.activeCourse.id) ? 'm.pc.tvHint' : 'm.rc.rowHint')}</p>
     ${acc ? '' : `<p class="m-muted" style="margin:4px 0">${t('m.rc.needAcc')}</p>`}`, (el) => {
     if (!acc || !remoteClient) return;
     const check = () => { if (remoteOn()) { closeSheet(); if (then) then(); } };
@@ -2124,8 +2146,8 @@ function remoteNoneSheet(then) {
     remoteClient.search();
   });
 }
-function remotePickTv(then) {
-  const tvs = remoteClient ? remoteClient.tvs() : [];
+function remotePickTv(c, then) {
+  const tvs = remoteTvs(c);
   if (!tvs.length) return;
   if (tvs.length === 1) { then(tvs[0]); return; }
   openSheet(`<div class="m-sheet-head"><div><h3>${t('m.rc.pick')}</h3></div><button class="m-icon-btn" data-sheet-close aria-label="${t('m.back')}">${icons.close()}</button></div>
@@ -2134,7 +2156,7 @@ function remotePickTv(then) {
 }
 // Manda o vídeo para a TV e abre o controle. `pos`: de onde continuar (padrão: o progresso guardado aqui).
 function remotePlayOn(c, l, pos, before) {
-  remotePickTv((tv) => {
+  remotePickTv(c, (tv) => {
     const p = (state.progress[c.id] || {})[l.id];
     const at = pos != null ? pos : p && !p.done && p.pos > 5 ? p.pos : 0;
     if (before) before();
@@ -2353,6 +2375,10 @@ function renderPlayer() {
     diag.textContent = line('');
     if (api.mediaInfo) Promise.resolve(api.mediaInfo(c.id, l.id)).then((mi) => { if (mi && mi.mime && diag.isConnected && diag.textContent) diag.textContent = line(mi.mime); }).catch(() => {});
     loadingText.textContent = t(srcFail && (srcFail.kind === 'container' || srcFail.kind === 'codec') ? 'm.tv.format' : 'm.player.error');
+    if (isPc(c.id) && !dlLocal(c.id, l.id)) api.getLessons(c.id).catch(() => {}).then(() => { // computador fora do ar, ou formato que o celular não toca?
+      const on = (state.courses.find((x) => x.id === c.id) || c).pcOn;
+      if (loadingText.isConnected && !retryBtn.classList.contains('hidden')) loadingText.textContent = t(on ? 'm.pc.format' : 'm.pc.playErr');
+    });
     retryBtn.classList.remove('hidden');
     loading.classList.remove('hidden');
   }
@@ -2870,7 +2896,7 @@ function bindMainEvents() {
       if (c.kind === 'comic') { openComics({ api, course: c, t, onClose: render }); return; }
       state.activeCourse = c;
       state.activeSection = null;
-      state.lessonsQuery = ''; state.lessonFav = false; state.lessonStatus = ''; state.lessonsShown = 200; state._lsFocus = false; state.lessonFilter = { sort: 'new', lang: '', q: '', year: '', genre: '', cert: '' };
+      state.lessonsQuery = ''; state.lessonFav = false; state.lessonStatus = ''; state.lessonsShown = 200; state._lsFocus = false; state.lessonFilter = { sort: isPc(c.id) ? 'folder' : 'new', lang: '', q: '', year: '', genre: '', cert: '' };
       state.lessons = state.cachedLessons?.[c.id] || [];
       state.materials = [];
       state.loadingLessons = true;
@@ -3142,14 +3168,13 @@ function bindCourseDetail() {
     if (confirm(t('m.dl.allAsk', { n: items.length, size: fmtBytes(size) }))) dlRequest(items);
   });
   document.querySelectorAll('[data-info-lesson]').forEach((el) => {
-    el.onclick = (e) => { e.stopPropagation(); const l = state.lessons.find((x) => x.id === Number(el.dataset.infoLesson)); if (l) openInfo(state.activeCourse, l); };
+    el.onclick = (e) => { e.stopPropagation(); const l = lessonBy(el.dataset.infoLesson); if (l) openInfo(state.activeCourse, l); };
   });
-  { const b = document.getElementById('btn-tv-play'); if (b) b.onclick = () => { const l = state.lessons.find((x) => x.id === Number(b.dataset.tvLesson)); if (l) remotePlayOn(state.activeCourse, l); }; }
+  { const b = document.getElementById('btn-tv-play'); if (b) b.onclick = () => { const l = lessonBy(b.dataset.tvLesson); if (l) remotePlayOn(state.activeCourse, l); }; }
   document.querySelectorAll('[data-play-lesson]').forEach((el) => {
     el.onclick = (e) => {
       if (e.target.closest('[data-info-lesson]')) return;
-      const id = Number(el.dataset.playLesson);
-      const l = state.lessons.find((x) => x.id === id);
+      const l = lessonBy(el.dataset.playLesson);
       if (l) { state.playerLesson = l; render(); }
     };
   });
