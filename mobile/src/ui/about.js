@@ -4,7 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
-    ['3.6.1', 'Login do Telegram', [
+    ['3.6.1', 'Menos perguntas ao abrir', [
+      '"Montar sua biblioteca" só aparece para quem ainda não organizou nada; em outro aparelho, vale o que está na sua conta.',
+      'Passo a passo com links para gerar a chave do TMDB, em Conta.',
       'Se a conexão falhar ao abrir, o app tenta de novo sozinho em vez de pedir o telefone outra vez.',
     ]],
     ['3.6.0', 'Vídeos do computador no celular', [
@@ -62,7 +64,9 @@ const NOTES = {
     ]],
   ],
   en: [
-    ['3.6.1', 'Telegram sign-in', [
+    ['3.6.1', 'Fewer questions on startup', [
+      '"Build your library" only shows up if you have not organized anything yet; on another device, your account settings apply.',
+      'Step-by-step guide with links to get the TMDB key, in Account.',
       'If the connection fails on startup, the app retries by itself instead of asking for your phone number again.',
     ]],
     ['3.6.0', 'Computer videos on your phone', [
@@ -120,7 +124,9 @@ const NOTES = {
     ]],
   ],
   es: [
-    ['3.6.1', 'Inicio de sesión de Telegram', [
+    ['3.6.1', 'Menos preguntas al abrir', [
+      '"Arma tu biblioteca" solo aparece si aún no organizaste nada; en otro dispositivo vale lo que está en tu cuenta.',
+      'Guía paso a paso con enlaces para obtener la clave de TMDB, en Cuenta.',
       'Si la conexión falla al abrir, la app vuelve a intentarlo sola en vez de pedir el teléfono otra vez.',
     ]],
     ['3.6.0', 'Videos del equipo en el móvil', [

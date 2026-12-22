@@ -262,7 +262,7 @@ async function boot() {
   const ok = first;
   if (ok) {
     await loadData();
-    if (setupPending()) startSetup(false); // fechou o app no meio do primeiro acesso: retoma
+    if (await needsSetup()) startSetup(false); // fechou o app no meio do primeiro acesso: retoma
     render();
     checkUpdate().then((u) => { if (u && !state.update) { state.update = u; if (state.tab === 'home' && !state.activeCourse && !state.playerLesson) render(); } });
   } else if (await sessionLost()) startTgLogin();
@@ -334,7 +334,7 @@ api.onEvent(async (ev) => {
     state.loginBusy = false;
     state.loginVia = null; state.tvQr = null;
     await loadData();
-    if (setupPending()) startSetup(false);
+    if (await needsSetup()) startSetup(false);
     render();
   }
 });
@@ -409,6 +409,19 @@ function renderOnboard() {
 }
 
 // Depois do primeiro login: "Montar sua biblioteca" (pulável) e preferências. `redo`: aberto pela tela Conta.
+// Só pergunta a quem ainda não organizou nada: em navegador ou aparelho novo, a organização vem da conta Lectern.
+async function needsSetup() {
+  if (!setupPending()) return false;
+  if (!(await api.state()).organized) return true;
+  localStorage.setItem('lectern-setup', 'done');
+  return false;
+}
+// Confirmou ou deixou para depois: não pergunta de novo, mesmo que feche o app nas preferências (que também estão em Conta).
+function setupAnswered() {
+  if (!setupPending()) return;
+  localStorage.setItem('lectern-setup', 'done');
+  localStorage.setItem('lectern-tips', TIPS.join(','));
+}
 function startSetup(redo) {
   state.setup = { step: redo ? 'intro' : 'library', redo: !!redo, touched: {}, showNone: false, busy: false };
   state.kindPick = null; state.activeCourse = null; state.playerLesson = null;
@@ -527,13 +540,14 @@ function renderSetup() {
   each('[data-su-hide]', (el) => { su.touched[el.dataset.suHide] = 'none'; again(); });
   each('[data-ks-close]', () => { state.kindPick = null; again(); });
   each('[data-ks-pick]', (el) => { if (state.kindPick) su.touched[state.kindPick] = el.dataset.ksPick; state.kindPick = null; again(); });
-  on('su-later', () => { su.step = 'prefs'; renderSetup(); });
+  on('su-later', () => { setupAnswered(); su.step = 'prefs'; renderSetup(); });
   on('su-ok', async () => {
     const todo = setupList().map((c) => [c, setupPick(c)]).filter(([c, k]) => k !== selKind(c));
     su.busy = true; renderSetup();
     for (const [c, k] of todo) { try { await api.setKind(c.id, k); } catch (err) { console.warn('setKind failed:', c.id, err); } }
     if (todo.length) { try { state.courses = await api.listCourses(); } catch {} state._newsHome = false; }
     su.busy = false; su.touched = {};
+    setupAnswered();
     if (state.setup === su) { su.step = 'prefs'; renderSetup(); }
   });
 
@@ -574,6 +588,7 @@ function bindTip() {
   };
 }
 
+const tmdbLink = (path, label) => `<a href="https://www.themoviedb.org/${path}" target="_blank" rel="noopener">${label}</a>`;
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
 // telefone vindo da conta Lectern (outro aparelho): preenche o campo se este aparelho ainda não tem
@@ -1511,8 +1526,13 @@ function renderAccount() {
       ${TV ? '' : `
       <div class="m-sec-label">${t('m.tmdb.title')}</div>
       <div class="m-group">
-        ${settingRow('', `${t('m.tmdb.hint')} ${state.hasTmdb ? t('m.tmdb.on') : ''}`, '')}
+        ${settingRow('', `${t('m.tmdb.hint')} ${state.hasTmdb ? `<b class="tmdb-on">${t('m.tmdb.on')}</b>` : ''}`, '')}
+        <details class="tmdb-how" ${state.hasTmdb ? '' : 'open'}><summary>${t('m.tmdb.how')}</summary>
+          <ol class="m-ob-steps"><li>${t('m.tmdb.s1', { link: tmdbLink('signup', 'themoviedb.org/signup') })}</li><li>${t('m.tmdb.s2', { link: tmdbLink('settings/api', 'themoviedb.org/settings/api') })}</li><li>${t('m.tmdb.s3')}</li><li>${t('m.tmdb.s4')}</li></ol>
+          <p class="m-muted">${t('m.tmdb.note')}</p>
+        </details>
         <div class="acc-inline"><input id="tmdb-key" class="m-input" type="password" autocomplete="off" placeholder="${t('m.tmdb.placeholder')}"><button id="btn-tmdb-save" class="m-btn secondary sm">${t('m.tmdb.save')}</button></div>
+        <div class="m-err tmdb-err" id="tmdb-err" role="alert"></div>
       </div>
 
       <div class="m-sec-label">${t('m.store.title')}</div>
@@ -3116,7 +3136,14 @@ function bindMainEvents() {
   document.getElementById('btn-tmdb-save')?.addEventListener('click', async () => {
     const v = document.getElementById('tmdb-key').value;
     state.hasTmdb = await api.setTmdbKey(v);
-    render();
+    let bad = false;
+    if (state.hasTmdb && api.tmdb) { // o TMDB recusa chave errada com 401; sem internet não dá para saber, então fica salva
+      try { await api.tmdb('/configuration'); } catch (e) { bad = e.message === '401'; }
+      if (bad) state.hasTmdb = await api.setTmdbKey('');
+    }
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    const er = document.getElementById('tmdb-err');
+    if (bad && er) er.textContent = t('m.tmdb.bad');
   });
   bindStorage();
   document.querySelectorAll('[data-cover-mode]').forEach((el) => { el.onclick = () => { setCoverMode(el.dataset.coverMode); render(); }; });

@@ -40,6 +40,7 @@ export function createMobileApi() {
       settings: store.data.settings,
       sync: store.data.sync,
       library: store.data.library,
+      organized: Object.keys(store.data.kinds || {}).length > 0, // já escolheu o tipo de algum canal, neste ou em outro aparelho da conta
     }),
     saveCredentials: async (id, hash) => {
       store.setSecret('apiId', id);
