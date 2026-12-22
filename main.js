@@ -1,10 +1,12 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./src/store');
 const { TelegramService } = require('./src/telegram');
 const { createMediaServer } = require('./src/server');
 const { DlnaCast } = require('./src/cast');
+const { CastBridge } = require('./src/cast-bridge');
+const { LocalService, isLocalId } = require('./src/local');
 const { DriveService, isDriveId } = require('./src/drive');
 const { Downloads } = require('./src/downloads');
 const { SyncService } = require('./core/sync');
@@ -24,7 +26,11 @@ const { APP_NAME, resolveLang } = require('./renderer/i18n');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, store, tg, sync, drive, media, cast, downloads, mediaBase = '';
+let win, store, tg, sync, drive, local, media, cast, bridge, downloads, mediaBase = '';
+
+// Fonte de um curso: Telegram, Google Drive ou pasta deste computador. Só o Telegram usa id numérico de aula.
+const sourceOf = (courseId) => (isLocalId(courseId) ? local : isDriveId(courseId) ? drive : tg);
+const lessonKey = (courseId, lessonId) => (sourceOf(courseId) === tg ? Number(lessonId) : String(lessonId));
 
 function send(ev) {
   if (win && !win.isDestroyed()) win.webContents.send('event', ev);
@@ -67,12 +73,14 @@ async function boot() {
   tg.on('event', send);
   drive = new DriveService({ store, dataDir: dir, openBrowser: (url) => shell.openExternal(url) });
   drive.on('event', send);
+  local = new LocalService({ store });
+  local.on('event', send);
   // Baixados para ver offline: Vídeos/Lectern (a pasta Vídeos pode não existir em alguns sistemas: cai em Documentos).
   let dlDir;
   try { dlDir = path.join(app.getPath('videos'), 'Lectern'); } catch { dlDir = path.join(app.getPath('documents'), 'Lectern'); }
   if (process.env.LECTERN_DL_DIR) dlDir = process.env.LECTERN_DL_DIR; // só para testes
   downloads = new Downloads({ tg, drive, dir: dlDir, indexFile: path.join(dir, 'downloads.json'), send });
-  media = createMediaServer(tg, drive, downloads);
+  media = createMediaServer(tg, drive, downloads, local);
   mediaBase = await media.start();
   cast = new DlnaCast();
 
@@ -95,7 +103,13 @@ async function boot() {
   h('logout', () => tg.logout());
   h('me', () => tg.me());
   // Cursos = canais do Telegram com índice + pastas do Google Drive adicionadas.
-  h('listCourses', async () => [...drive.listCourses(), ...(tg.loggedIn ? await tg.listCourses() : [])]);
+  let known = new Map(); // id -> { title, kind }, para a ponte com o celular
+  const listAll = async () => {
+    const all = [...local.listCourses(), ...drive.listCourses(), ...(tg.loggedIn ? await tg.listCourses() : [])];
+    known = new Map(all.map((c) => [String(c.id), { title: c.title, kind: c.kind }]));
+    return all;
+  };
+  h('listCourses', listAll);
   h('syncStatus', () => sync.status());
   h('syncSignIn', (email, password, create) => sync.signIn(email, password, !!create));
   h('syncSignOut', () => sync.signOut());
@@ -111,8 +125,8 @@ async function boot() {
   h('syncNow', () => sync.sync());
   h('setHidden', (courseId, on) => store.setHidden(String(courseId), !!on));
   h('setLibrary', (courseId, on) => tg.setLibrary(String(courseId), !!on));
-  h('getLessons', (courseId, refresh) => (isDriveId(courseId) ? drive : tg).getLessons(courseId, { refresh }));
-  h('getMaterials', (courseId) => (isDriveId(courseId) ? drive : tg).getMaterials(courseId));
+  h('getLessons', (courseId, refresh) => sourceOf(courseId).getLessons(courseId, { refresh }));
+  h('getMaterials', (courseId) => sourceOf(courseId).getMaterials(courseId));
   h('getComics', (courseId) => (isDriveId(courseId) ? drive.getComics(String(courseId)) : tg.getComics(String(courseId))));
   h('getComicsPage', async (courseId, opts = {}) => {
     if (!isDriveId(courseId)) return tg.getComicsPage(String(courseId), opts);
@@ -135,7 +149,16 @@ async function boot() {
   h('getPhotosPage', (courseId, opts) => tg.getPhotosPage(String(courseId), opts || {}));
   h('getAudioPage', (courseId, opts) => tg.getAudioPage(String(courseId), opts || {}));
   h('setKind', (courseId, kind) => tg.setKind(String(courseId), String(kind)));
-  h('prefetch', (courseId, lessonId) => { (isDriveId(courseId) ? drive.prefetch(courseId, lessonId) : tg.prefetch(courseId, Number(lessonId))).catch(() => {}); return true; });
+  h('prefetch', (courseId, lessonId) => { sourceOf(courseId).prefetch(courseId, lessonKey(courseId, lessonId)).catch(() => {}); return true; });
+  // Pastas de vídeos deste computador
+  h('localAddFolder', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : local.addFolder(r.filePaths[0]);
+  });
+  h('localCourses', () => local.listCourses());
+  h('localRemoveFolder', (id) => local.removeFolder(String(id)));
+  h('localSetKind', (id, kind) => local.setKind(String(id), String(kind)));
+  h('localOpen', async (courseId, lessonId) => { const r = await shell.openPath(local.fileOf(String(courseId), String(lessonId)).file); if (r) throw new Error(r); return true; });
   // Google Drive
   h('driveStatus', () => drive.status());
   h('driveCourses', () => drive.listCourses());
@@ -166,13 +189,12 @@ async function boot() {
   });
   // Transmitir para a TV (DLNA): o vídeo só fica acessível na rede local enquanto se transmite.
   h('castDiscover', () => cast.discover());
-  h('castPlay', async (deviceId, courseId, lessonId, title, start) => {
+  const playOnTv = async (deviceId, courseId, lessonId, title, start) => {
     const dev = cast.device(String(deviceId));
     const base = await media.startLan(dev.localIp);
-    const fromDrive = isDriveId(courseId);
-    const { mime } = await (fromDrive ? drive : tg).getMediaInfo(courseId, fromDrive ? String(lessonId) : Number(lessonId));
+    const { mime } = await sourceOf(courseId).getMediaInfo(courseId, lessonKey(courseId, lessonId));
     // A extensão acompanha o tipo: algumas TVs decidem o formato pelo nome do arquivo.
-    const ext = { 'video/x-matroska': 'mkv', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-msvideo': 'avi', 'video/mp2t': 'ts', 'video/mpeg': 'mpg' }[mime] || (/^audio\//.test(mime) ? 'mp3' : 'mp4');
+    const ext = { 'video/x-matroska': 'mkv', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-msvideo': 'avi', 'video/mp2t': 'ts', 'video/mpeg': 'mpg', 'video/x-ms-wmv': 'wmv', 'video/x-ms-asf': 'asf', 'video/x-flv': 'flv', 'video/3gpp': '3gp' }[mime] || (/^audio\//.test(mime) ? 'mp3' : 'mp4');
     const url = `${base}/v/${encodeURIComponent(courseId)}/${encodeURIComponent(lessonId)}/video.${ext}`;
     try {
       return await cast.load(dev.id, url, { title: String(title || 'Lectern'), mime, start: Number(start) || 0 });
@@ -181,7 +203,8 @@ async function boot() {
       if (e.kind) throw new Error(`CAST_${e.kind.toUpperCase()}`);
       throw e;
     }
-  });
+  };
+  h('castPlay', async (deviceId, ...rest) => { await bridge.release(String(deviceId)); return playOnTv(deviceId, ...rest); });
   h('castControl', (deviceId, action, value) => {
     const id = String(deviceId);
     if (action === 'pause') return cast.pause(id);
@@ -201,6 +224,27 @@ async function boot() {
     media.stopLan();
     return true;
   });
+  // Celular -> este computador -> TV: opcional, ligada em Conta online.
+  let awake = null;
+  bridge = new CastBridge({
+    cast, sync, playOn: playOnTv, send,
+    enabled: () => !!store.data.settings.tvBridge && sync.signedIn,
+    lessons: async (c) => {
+      const list = (await sourceOf(c).getLessons(c, {})).slice();
+      const at = (l) => (l.order != null ? l.order : l.id);
+      if (store.data.settings.sort === 'natural') return list.sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { numeric: true, sensitivity: 'base' }) || at(a) - at(b));
+      return list.sort((a, b) => at(a) - at(b));
+    },
+    course: async (c) => { if (!known.has(String(c))) await listAll(); return known.get(String(c)); },
+    saveProgress: (c, l, patch) => { store.setProgress(c, l, patch); send({ type: 'bridge-progress', courseId: c, lessonId: l, patch }); },
+    autoNext: () => !!store.data.settings.autoNext,
+    closeMedia: () => media.stopLan(),
+    onActive: (on) => {
+      if (on && awake == null) awake = powerSaveBlocker.start('prevent-app-suspension');
+      else if (!on && awake != null) { powerSaveBlocker.stop(awake); awake = null; }
+    },
+  });
+  bridge.start();
   // TMDB (capa, nota, sinopse dos filmes): a chave é a da conta Lectern. Só caminhos de leitura de busca/gêneros.
   h('tmdbHas', () => !!store.getSecret('tmdb'));
   h('tmdbSetKey', (k) => { const v = String(k || '').trim(); if (v) store.setSecret('tmdb', v); else store.delSecret('tmdb'); if (sync.signedIn) sync.sync().catch(() => {}); return !!v; });
@@ -224,9 +268,10 @@ async function boot() {
   h('dlOpenFolder', async () => { fs.mkdirSync(downloads.dir, { recursive: true }); const r = await shell.openPath(downloads.dir); if (r) throw new Error(r); return true; });
   h('openExternal', (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
   h('download', async (courseId, lessonId, suggested) => {
+    if (isLocalId(courseId)) throw new Error('LOCAL_FILE'); // já está no disco
     const r = await dialog.showSaveDialog(win, { defaultPath: suggested || `lesson-${lessonId}.mp4` });
     if (r.canceled || !r.filePath) return false;
-    await (isDriveId(courseId) ? drive : tg).downloadTo(courseId, lessonId, r.filePath);
+    await sourceOf(courseId).downloadTo(courseId, lessonId, r.filePath);
     return r.filePath;
   });
 
@@ -235,5 +280,17 @@ async function boot() {
 
 app.whenReady().then(boot);
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('before-quit', () => { try { store && store.flush(); media && media.stop(); } catch {} });
+// Ao sair: guarda, envia à conta o que estava esperando e tira as TVs deste computador da lista do celular (até 3 s).
+let leaving = false;
+app.on('before-quit', (e) => {
+  try { store && store.flush(); } catch {}
+  if (!leaving && sync && sync.signedIn) {
+    leaving = true;
+    e.preventDefault();
+    const jobs = [sync.flush(), bridge && bridge.stop()].map((p) => Promise.resolve(p).catch(() => {}));
+    Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 3000))]).then(() => app.quit());
+    return;
+  }
+  try { media && media.stop(); } catch {}
+});
 app.on('window-all-closed', () => app.quit());

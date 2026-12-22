@@ -10,6 +10,7 @@ function createDefaultData(d = {}) {
     counts: d.counts || {},
     dismissed: d.dismissed || {},
     drive: d.drive || { folders: [] },
+    local: d.local || { folders: [] }, // pastas de vídeos deste computador (não sincroniza)
     index: d.index || {},
     sync: d.sync || {},
     library: d.library || {},

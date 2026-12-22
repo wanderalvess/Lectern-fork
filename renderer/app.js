@@ -25,6 +25,9 @@ const state = {
 
 const { MEDIA_KINDS, isFilmKind, lessonInfo, filterFilms, sortFilms, yearsOf, genresOf, allGenres, groupFavs } = window.MediaLogic;
 const isMedia = (c) => MEDIA_KINDS.includes(c.kind);
+const isTg = (c) => c.source !== 'drive' && c.source !== 'pc';
+// Página com capa e filtros de filme. O TMDB recebe os títulos: em pasta do computador, só quando a pessoa disse que são filmes.
+const isFilmCourse = (c) => (c.source === 'pc' ? c.kind === 'movie' : isFilmKind(c.kind) && c.source !== 'drive');
 
 // ---------- i18n (strings live in i18n.js)
 let LANG = 'en';
@@ -84,7 +87,7 @@ async function setLang(lang) {
     saveNow();
     v.modules = modulesOf(v.lessons);
     renderCourse(); if (cur != null) playLesson(cur, wasPlaying);
-  } else if (v.type === 'drive') { renderChrome(); renderDrive(); renderDriveList(); }
+  } else if (v.type === 'local') { renderChrome(); renderLocal(); } else if (v.type === 'drive') { renderChrome(); renderDrive(); renderDriveList(); }
   else renderPage();
   renderPromo();
 }
@@ -159,7 +162,7 @@ function nice(s0) {
   return s || String(s0 || '');
 }
 function courseTitle(c) { return nice(String(c.title || '').replace(/^(?:#+\s*[\p{L}\p{N}]{0,5}\s+)+/u, '')) || c.title; }
-function coverImg(c, size = 'A') { return c.source === 'drive' ? '' : `<img alt="" loading="lazy" src="${state.base}/${size}/${enc(c.id)}">`; }
+function coverImg(c, size = 'A') { return !isTg(c) ? '' : `<img alt="" loading="lazy" src="${state.base}/${size}/${enc(c.id)}">`; }
 
 // progress of a course
 function courseProgress(c) {
@@ -248,6 +251,14 @@ api.onEvent((ev) => {
   } else if (ev.type === 'course-updated') {
     const c = state.courses.find((x) => x.id === ev.courseId); if (c) c.count = ev.count;
     if (state.view && state.view.type === 'course' && state.view.course.id === ev.courseId) refreshLessonsQuiet();
+  } else if (ev.type === 'bridge-play') {
+    dropCast(); // o celular assumiu a TV
+    toast(t('bridge.playing', { name: ev.name, title: nice(ev.title) }), 6000);
+  } else if (ev.type === 'bridge-progress') {
+    const c = (state.progress[ev.courseId] ||= {});
+    c[ev.lessonId] = { ...(c[ev.lessonId] || {}), ...ev.patch, updated: Date.now() };
+    state.last = { courseId: ev.courseId, lessonId: ev.lessonId };
+    if (ev.patch.done) renderSoon();
   } else if (ev.type === 'dl-update') {
     onDlUpdate(ev);
   } else if (ev.type === 'download-progress') {
@@ -259,7 +270,7 @@ api.onEvent((ev) => {
 function renderSoon() {
   clearTimeout(renderSoon._t);
   renderSoon._t = setTimeout(() => {
-    if (state.view && ['home', 'courses', 'progress'].includes(state.view.type)) renderPage();
+    if (state.view && ['home', 'courses', 'progress', 'local'].includes(state.view.type)) renderPage();
     else renderRail();
   }, 150);
 }
@@ -384,7 +395,7 @@ function visibleCourses() {
 function matchesQuery(c) { const q = state.query.trim().toLowerCase(); return !q || courseTitle(c).toLowerCase().includes(q) || c.title.toLowerCase().includes(q); }
 
 // ---------- navigation
-const TITLE_KEYS = { home: 'nav.home', courses: 'nav.courses', progress: 'nav.progress', drive: 'nav.drive', library: 'nav.library', account: 'nav.account', explore: 'nav.explore', about: 'menu.aboutT', favorites: 'nav.favs', downloads: 'nav.downloads' };
+const TITLE_KEYS = { home: 'nav.home', courses: 'nav.courses', progress: 'nav.progress', drive: 'nav.drive', local: 'nav.local', library: 'nav.library', account: 'nav.account', explore: 'nav.explore', about: 'menu.aboutT', favorites: 'nav.favs', downloads: 'nav.downloads' };
 // Leaving the course page turns the player off (otherwise it keeps playing hidden).
 function stopPlayer() {
   if (cast) stopCast(); // sem a página do curso não há como controlar a TV
@@ -425,6 +436,7 @@ function renderPage() {
   else if (v === 'about') renderAbout();
   else if (v === 'favorites') renderFavorites();
   else if (v === 'downloads') renderDownloads();
+  else if (v === 'local') renderLocal();
 }
 
 // ---------- Sobre: versão, novidades e privacidade
@@ -521,14 +533,14 @@ function courseCard(c) {
   const p = courseProgress(c);
   const m = c.meta || {};
   const desc = [
-    c.source === 'drive' ? 'Google Drive' : '',
+    c.source === 'drive' ? 'Google Drive' : c.source === 'pc' ? t('nav.local') : '',
     m.modules ? t('card.modules', { n: m.modules }) : '',
     c.count != null ? t('card.lessons', { n: c.count }) : t('card.counting'),
     fmtTotal(m.duration),
   ].filter(Boolean).join(' · ');
   const status = p.pct === 100 ? t('status.done') : p.started ? t('status.doing') : t('status.new');
   return `<div class="ccard" data-id="${esc(c.id)}">
-    <div class="cover" style="background:${colorFor(c.title)}">${c.source === 'drive' ? I.folder : esc(initials(courseTitle(c)))}${coverImg(c)}
+    <div class="cover" style="background:${colorFor(c.title)}">${!isTg(c) ? I.folder : esc(initials(courseTitle(c)))}${coverImg(c)}
       ${c.count != null ? `<span class="pill ${p.pct === 100 ? '' : 'accent'}">${p.pct}%</span>` : ''}${favBtn('c:' + c.id)}
       <div class="when">${p.lastAt ? `${esc(t('card.lastAccess'))}<b>${fmtDay(p.lastAt)}</b>` : esc(t('card.notStarted'))}</div></div>
     <div class="info">
@@ -540,7 +552,7 @@ function courseCard(c) {
 
 function resumeCard(c, p) {
   return `<div class="rcard" data-id="${esc(c.id)}"><div class="bg" style="background:${colorFor(c.title)}">${esc(initials(courseTitle(c)))}${coverImg(c)}</div>
-    <div class="top"><span class="pill">${c.source === 'drive' ? 'Drive' : 'Telegram'}</span><span class="spacer"></span><span class="pill accent">${p.pct}%</span>${dismissBtn(c)}</div>
+    <div class="top"><span class="pill">${c.source === 'drive' ? 'Drive' : c.source === 'pc' ? esc(t('nav.local')) : 'Telegram'}</span><span class="spacer"></span><span class="pill accent">${p.pct}%</span>${dismissBtn(c)}</div>
     <div class="bottom"><b>${esc(courseTitle(c))}</b><small>${esc(t('resume.done', { done: p.done, total: p.total }))}</small><div class="thin"><i style="width:${p.pct}%"></i></div></div></div>`;
 }
 
@@ -613,7 +625,8 @@ const TABS = [
   ['new', 'tab.new', (c, p) => !p.started],
   ['done', 'tab.done', (c, p) => p.pct === 100],
   ['media', 'tab.media', (c) => isMedia(c)],
-  ['tg', null, (c) => c.source !== 'drive'],
+  ['tg', null, isTg],
+  ['pc', 'nav.local', (c) => c.source === 'pc'],
   ['drive', null, (c) => c.source === 'drive'],
 ];
 const tabLabel = (k, key) => (key ? t(key) : k === 'tg' ? 'Telegram' : 'Google Drive');
@@ -644,6 +657,7 @@ async function renderAccount() {
        <p class="muted" style="margin:0 0 6px"><small>${esc(t('acc.summary'))} ${esc(sumTxt)}</small></p>
        <p class="muted" style="margin:0 0 6px"><small>${esc(tgTxt)}</small></p>
        <p class="muted" id="accVerified" style="margin:0 0 12px"><small>${esc(t(verified ? 'acc.verified' : 'acc.unverified'))}</small>${verified ? '' : ` <button class="btn link" id="accVerify">${esc(t('acc.verifySend'))}</button>`}</p>
+       <label class="check" style="margin:0 0 4px"><input type="checkbox" id="accBridge" ${state.settings.tvBridge ? 'checked' : ''}> <span>${esc(t('bridge.opt'))}</span></label><p class="muted"><small>${esc(t('bridge.help'))}</small></p>
        <p class="muted" style="margin-bottom:4px">${esc(t('acc.phoneLabel'))}</p><div class="row" style="gap:8px;margin-bottom:12px"><input id="accPhone" type="tel" autocomplete="tel" placeholder="+5511999999999" style="flex:1"><button class="btn" id="accPhoneSave">${esc(t('acc.phoneSave'))}</button></div>
        <div class="row" style="gap:8px"><button class="btn primary" id="accSync">${esc(t('acc.sync'))}</button><button class="btn" id="accOut">${esc(t('acc.signout'))}</button><button class="btn" id="accForget">${esc(t('acc.forgetPhone'))}</button></div>
        <p class="muted" style="margin:16px 0 4px">${esc(t('acc.changePass'))}</p><div class="row" style="gap:8px"><span class="pw" style="flex:1"><input id="accNewPass" type="password" autocomplete="new-password" placeholder="${esc(t('acc.newPass'))}">${eyeBtn('accNewPass')}</span><button class="btn" id="accChangePass">${esc(t('acc.changePass'))}</button></div>
@@ -671,6 +685,7 @@ async function renderAccount() {
     }
     btn.disabled = false;
   };
+  if ($('#accBridge')) $('#accBridge').onchange = async (e) => { state.settings = await api.setSettings({ tvBridge: e.target.checked }); };
   if ($('#accGo')) {
     const err = (key) => { $('#accOk').textContent = ''; $('#accErr').textContent = key ? t(key) : ''; return !key; };
     $('#accEmail').oninput = (e) => { state.accEmail = e.target.value; };
@@ -727,7 +742,7 @@ async function loadAfterSync() {
 
 // ---------- Libraries (movie/series channels without a course index)
 function renderLibrary() {
-  const chans = state.courses.filter((c) => c.source !== 'drive');
+  const chans = state.courses.filter(isTg);
   const rows = chans.slice().sort((a, b) => a.title.localeCompare(b.title, LANG)).map((c) => `<div class="lib-row"><span class="lib-av" style="background:${colorFor(c.title)}">${esc(initials(courseTitle(c)))}</span><span class="lib-name">${esc(nice(c.title))}</span><label class="check"><input type="checkbox" data-lib="${esc(c.id)}" ${c.library ? 'checked' : ''}> <span>${esc(t('lib.asLibrary'))}</span></label><label class="check"><input type="checkbox" data-hide="${esc(c.id)}" ${c.hidden ? 'checked' : ''}> <span>${esc(t('lib.hide'))}</span></label><select class="lib-kind" data-kind="${esc(c.id)}" aria-label="${esc(t('kind.label'))}">${[['', 'kind.none'], ['movie', 'kind.movie'], ['series', 'kind.series'], ['anime', 'kind.anime'], ['video', 'kind.video'], ['sports', 'kind.sports'], ['comic', 'comics.label'], ['book', 'kind.book'], ['news', 'kind.news'], ['deals', 'kind.deals'], ['recipes', 'kind.recipes'], ['jobs', 'kind.jobs'], ['photos', 'kind.photos'], ['audio', 'kind.audio']].map(([v, k]) => `<option value="${v}" ${(c.reading === 'book' ? 'book' : [...MEDIA_KINDS, 'comic', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio'].includes(c.kind) ? c.kind : '') === v ? 'selected' : ''}>${esc(t(k))}</option>`).join('')}</select></div>`).join('');
   $('#content').innerHTML = `<p class="muted">${esc(t('lib.help'))}</p><div class="lib-list">${rows || `<div class="empty">${esc(t('lib.empty'))}</div>`}</div>`;
   $$('#content [data-kind]').forEach((el) => el.onchange = async () => {
@@ -882,6 +897,26 @@ function addBtn(f, added) {
   return added.has(f.id) ? `<span class="muted tiny">${esc(t('drive.isAdded'))}</span>` : `<button class="btn small" data-add="${esc(f.id)}">${esc(t('drive.add'))}</button>`;
 }
 
+// ---------- Vídeos do computador: cada pasta escolhida vira um item da biblioteca
+const LOCAL_KINDS = [['video', 'kind.video'], ['movie', 'kind.movie'], ['series', 'kind.series'], ['anime', 'kind.anime'], ['sports', 'kind.sports'], ['course', 'kind.course']];
+async function reloadLocal() {
+  try { const list = await api.localCourses(); state.courses = list.concat(state.courses.filter((c) => c.source !== 'pc')); } catch (e) { toast(e.message, 5000); }
+}
+function renderLocal() {
+  const list = state.courses.filter((c) => c.source === 'pc');
+  $('#content').innerHTML = `<div class="section"><p class="muted">${esc(t('local.help'))}</p><button class="btn primary" id="pcAdd">${esc(t('local.add'))}</button></div>`
+    + (list.length ? `<div class="files">${list.map((c) => `<div class="file"><span class="ico">📁</span><div class="ft"><b>${esc(c.title)}</b><small class="muted">${esc(c.count == null ? t('card.counting') : t('local.count', { n: c.count }))} · ${esc(c.path)}</small></div><select data-pc-kind="${esc(c.id)}" aria-label="${esc(t('local.kind'))}">${LOCAL_KINDS.map(([v, k]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${esc(t(k))}</option>`).join('')}</select><button class="btn small primary" data-pc-open="${esc(c.id)}">${esc(t('drive.openCourse'))}</button><button class="btn small" data-pc-rm="${esc(c.id)}">${esc(t('drive.remove'))}</button></div>`).join('')}</div>` : `<div class="empty">${esc(t('local.none'))}</div>`)
+    + `<p class="muted tiny" style="margin-top:16px">${esc(t('local.tip'))}</p>`;
+  const again = async () => { await reloadLocal(); if (state.view && state.view.type === 'local') renderLocal(); };
+  $('#pcAdd').onclick = async () => { try { if (await api.localAddFolder()) await again(); } catch (e) { toast(e.message, 5000); } };
+  $$('[data-pc-kind]').forEach((el) => el.onchange = async () => { try { await api.localSetKind(el.dataset.pcKind, el.value); } catch (e) { toast(e.message, 5000); } again(); });
+  $$('[data-pc-open]').forEach((b) => b.onclick = () => openCourse(b.dataset.pcOpen));
+  $$('[data-pc-rm]').forEach((b) => b.onclick = async () => { if (!confirm(t('local.rmAsk'))) return; try { await api.localRemoveFolder(b.dataset.pcRm); } catch (e) { toast(e.message, 5000); } again(); });
+}
+// O app não reconhece alguns formatos antigos (AVI, WMV...): abre no player do sistema.
+const openOutside = (l) => api.localOpen(l.courseId, String(l.id)).catch((e) => toast(localErr(e.message), 6000));
+const localErr = (m) => (/LOCAL_FOLDER/.test(m) ? t('local.missing') : /LOCAL_FILE/.test(m) ? t('local.fileMissing') : m);
+
 // Refreshes only the Drive courses (without reloading Telegram channels).
 async function reloadCoursesQuiet() {
   try {
@@ -917,7 +952,7 @@ async function openCourse(id, lessonId) {
     view.lessons = sortLessons(lessons);
     view.modules = modulesOf(view.lessons);
   } catch (e) {
-    $('#content').innerHTML = `<div class="empty">${esc(t('course.loadErr'))}<br><span class="tiny">${esc(e.message)}</span></div>`;
+    $('#content').innerHTML = `<div class="empty">${esc(t('course.loadErr'))}<br><span class="tiny">${esc(localErr(e.message))}</span></div>`;
     return;
   }
   const { lessons } = view;
@@ -977,7 +1012,7 @@ function renderCourse() {
         <div class="ol-head">
           <div class="r"><h3>${esc(t('ol.title'))}</h3><span id="olCount"></span></div>
           <div class="thin"><i id="olBar"></i></div>
-          <div class="filters"><span class="chip ${v.filter === 'all' ? 'on' : ''}" data-f="all">${esc(t('ol.all'))}</span><span class="chip ${v.filter === 'todo' ? 'on' : ''}" data-f="todo">${esc(t('ol.todo'))}</span><span class="chip" id="chipExpand">${esc(t('ol.expand'))}</span><span class="chip" id="chipDlAll" title="${esc(t('dl.get'))}">${I.dl} ${esc(t('dl.all'))}</span></div>
+          <div class="filters"><span class="chip ${v.filter === 'all' ? 'on' : ''}" data-f="all">${esc(t('ol.all'))}</span><span class="chip ${v.filter === 'todo' ? 'on' : ''}" data-f="todo">${esc(t('ol.todo'))}</span><span class="chip" id="chipExpand">${esc(t('ol.expand'))}</span><span class="chip ${c.source === 'pc' ? 'hidden' : ''}" id="chipDlAll" title="${esc(t('dl.get'))}">${I.dl} ${esc(t('dl.all'))}</span></div>
           <div class="film-filters" id="filmFilters"></div>
         </div>
         <div class="ol-list" id="olList"></div>
@@ -1018,7 +1053,7 @@ function renderCourse() {
   video.addEventListener('timeupdate', onTime);
   video.addEventListener('pause', saveNow);
   video.addEventListener('ended', onEnded);
-  video.addEventListener('error', () => toast(t('lesson.cantPlay'), 6000));
+  video.addEventListener('error', () => toast(t(c.source === 'pc' ? 'local.cantPlay' : 'lesson.cantPlay'), 8000));
   // Hovering a lesson starts downloading its beginning.
   $('#olList').addEventListener('mouseover', (e) => {
     const el = e.target.closest('.lesson'); if (el) prefetch(lessonIdOf(el.dataset.id));
@@ -1042,7 +1077,7 @@ function renderOutline() {
   let html = '';
   let lastCat = null;
   // Canais de filmes: capa, nota e sinopse do TMDB, filtros e ordenação (como no celular).
-  const film = isFilmKind(v.course.kind) && v.course.source !== 'drive';
+  const film = isFilmCourse(v.course);
   const tmdbOf = (l) => (film && window.TMDB ? window.TMDB.info(l, lessonInfo(l).year) : null);
   v.ff ||= { sort: 'new' };
   const ffActive = film && !!(v.ff.lang || v.ff.q || v.ff.year || v.ff.genre);
@@ -1078,7 +1113,7 @@ function renderOutline() {
         const st = ti && ti.p ? `<div class="st poster"><img alt="" loading="lazy" src="${esc(window.TMDB.posterUrl(ti.p))}"></div>` : `<div class="st">${p.done ? I.check : l.blocked ? I.lock : active ? I.play : I.dot}</div>`;
         return head + `<div class="lesson ${active ? 'active' : ''} ${p.done ? 'done' : ''} ${l.blocked ? 'locked' : ''}" data-id="${esc(l.id)}" ${l.blocked ? `title="${esc(t('ol.blockedTitle'))}"` : ''}>
           ${st}
-          <div class="lt"><b>${esc(nice(l.title))}</b>${meta ? `<small class="fmeta">${esc(meta)}</small>` : ''}${ti && ti.o ? `<small class="syn">${esc(ti.o)}</small>` : ''}<small>${l.blocked ? esc(t('ol.blocked')) : fmtDur(l.duration)}${part > 2 ? `<span class="mini"><i style="width:${part}%"></i></span>` : ''}${dlBadge(l, v.course)}</small></div>${l.blocked ? '' : dlBtn(l, v.course)}${favBtn('l:' + (l.courseId || v.course.id) + ':' + l.id)}</div>`;
+          <div class="lt"><b>${esc(nice(l.title))}</b>${meta ? `<small class="fmeta">${esc(meta)}</small>` : ''}${ti && ti.o ? `<small class="syn">${esc(ti.o)}</small>` : ''}<small>${l.blocked ? esc(t('ol.blocked')) : fmtDur(l.duration)}${part > 2 ? `<span class="mini"><i style="width:${part}%"></i></span>` : ''}${dlBadge(l, v.course)}</small></div>${l.blocked || v.course.source === 'pc' ? '' : dlBtn(l, v.course)}${favBtn('l:' + (l.courseId || v.course.id) + ':' + l.id)}</div>`;
       }).join('') + '</div>';
     }
     html += '</div>';
@@ -1183,7 +1218,7 @@ async function renderTab() {
   const body = $('#tabbody');
   if (v.tab === 'overview') {
     const m = moduleOf(l);
-    const film = isFilmKind(v.course.kind) && v.course.source !== 'drive';
+    const film = isFilmCourse(v.course);
     const tmdbOf = (x) => (film && window.TMDB ? window.TMDB.info(x, lessonInfo(x).year) : null);
     const ti = tmdbOf(l);
     const filmHead = ti ? `<div class="film-ov">${ti.p ? `<img alt="" src="${esc(window.TMDB.posterUrl(ti.p, 'w185'))}">` : ''}<div><div class="fmeta">${esc(filmMeta(l, ti, tmdbOf))}</div>${ti.o ? `<p>${esc(ti.o)}</p>` : ''}</div></div>` : '';
@@ -1210,7 +1245,7 @@ async function renderTab() {
       b.disabled = false;
     });
   } else {
-    body.innerHTML = `<div class="row" style="flex-wrap:wrap">${l.blocked ? '' : dlBtn(l, v.course, true)}<button class="btn" id="btnDl">${esc(t('more.downloadVideo'))}</button><button class="btn" id="btnRefresh">${esc(t('more.refresh'))}</button>
+    body.innerHTML = `<div class="row" style="flex-wrap:wrap">${v.course.source === 'pc' ? `<button class="btn" id="btnOutside">${esc(t('local.outside'))}</button>` : `${l.blocked ? '' : dlBtn(l, v.course, true)}<button class="btn" id="btnDl">${esc(t('more.downloadVideo'))}</button>`}<button class="btn" id="btnRefresh">${esc(t('more.refresh'))}</button>
       <label class="check" style="margin-left:8px">${esc(t('more.order'))} <select id="selSort"><option value="chrono">${esc(t('more.orderIndex'))}</option><option value="natural">${esc(t('more.orderTitle'))}</option></select></label></div>
       <p class="muted tiny" style="margin-top:16px">${esc(t('more.shortcuts'))}</p>`;
     $('#selSort').value = state.settings.sort === 'natural' ? 'natural' : 'chrono';
@@ -1218,7 +1253,8 @@ async function renderTab() {
       state.settings = await api.setSettings({ sort: e.target.value });
       v.lessons = sortLessons(v.lessons); v.modules = modulesOf(v.lessons); renderOutline();
     };
-    $('#btnDl').onclick = async () => { try { const f = await api.download(l.courseId, l.id, l.fileName || `${nice(l.title)}.mp4`); if (f) toast(t('toast.savedTo', { path: f }), 5000); } catch (e) { toast(e.message, 5000); } };
+    if ($('#btnOutside')) $('#btnOutside').onclick = () => openOutside(l);
+    if ($('#btnDl')) $('#btnDl').onclick = async () => { try { const f = await api.download(l.courseId, l.id, l.fileName || `${nice(l.title)}.mp4`); if (f) toast(t('toast.savedTo', { path: f }), 5000); } catch (e) { toast(e.message, 5000); } };
     $('#btnRefresh').onclick = async () => {
       toast(t('toast.updating'));
       try {
@@ -1322,6 +1358,14 @@ function stopCast() {
   api.castStop(c.id).catch(() => {}); // também fecha o acesso ao vídeo pela rede
   if (video && c.played && c.pos > 0 && state.view && state.view.current === c.lessonId) { try { video.currentTime = c.pos; } catch {} }
   renderCast();
+}
+
+// Larga o controle sem mandar a TV parar (outro controle assumiu).
+function dropCast() {
+  const c = cast; if (!c) return;
+  clearInterval(c.timer);
+  if (c.played) saveNow();
+  cast = null; renderCast();
 }
 
 function castSeek(sec) {

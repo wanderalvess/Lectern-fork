@@ -332,7 +332,7 @@ class TelegramService extends Emitter {
   // inicialização, baixando o começo da aula de "Continuar assistindo".
   async _warmup() {
     const last = this.store.data.last;
-    if (!last || String(last.courseId).startsWith('gd:')) return; // aula do Drive não precisa
+    if (!last || /^(gd|pc):/.test(String(last.courseId))) return; // aula do Drive ou vídeo do computador não precisa
     try { await this.prefetch(String(last.courseId), Number(last.lessonId)); } catch {}
   }
 

@@ -123,7 +123,7 @@ class DlnaCast {
         found.set(id, { id, name: dev.name, model: [dev.manufacturer, dev.model].filter(Boolean).join(' '), av: dev.av, rc: dev.rc, localIp });
       } catch { /* aparelho não respondeu: fica de fora */ }
     }));
-    this.devices = found;
+    for (const [id, d] of found) this.devices.set(id, d); // não esquece quem não respondeu desta vez: pode estar tocando
     return [...found.values()].map((d) => ({ id: d.id, name: d.name, model: d.model })).sort((a, b) => a.name.localeCompare(b.name));
   }
 

@@ -2,6 +2,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const { isDriveId } = require('./drive');
+const { isLocalId } = require('./local');
 const { DLNA_FEATURES } = require('./cast');
 
 const OPEN_RANGE_CAP = 16 * 1024 * 1024;
@@ -19,7 +20,7 @@ function localSource({ file, size, mime }) {
 
 // Servidor HTTP local (127.0.0.1) que serve os vídeos (Telegram e Google Drive) com suporte a Range,
 // permitindo usar <video> normalmente (buscar/seek, retomar) sem baixar o arquivo inteiro.
-function createMediaServer(tg, drive, downloads) {
+function createMediaServer(tg, drive, downloads, pc) {
   const token = crypto.randomBytes(16).toString('hex');
   let port = 0;
 
@@ -51,6 +52,10 @@ function createMediaServer(tg, drive, downloads) {
         const local = downloads.local(courseId, decodeURIComponent(parts[3] || ''));
         if (local) return await serveVideo(localSource(local), req, res, courseId, 0);
       }
+      if (isLocalId(courseId)) { // vídeo de uma pasta deste computador (sem miniatura nem avatar)
+        if (pc && kind === 'v') return await serveVideo(pc, req, res, courseId, decodeURIComponent(parts[3] || ''));
+        res.writeHead(404); return res.end();
+      }
       if (drive && isDriveId(courseId)) {
         const fileId = decodeURIComponent(parts[3] || '');
         if (kind === 'v') return await serveVideo(drive, req, res, courseId, fileId);
@@ -80,7 +85,7 @@ function createMediaServer(tg, drive, downloads) {
   };
   const server = http.createServer(handle(null));
 
-  // src: Telegram ou Drive — ambos expõem getMediaInfo() e streamRange() (pedaços com cache).
+  // src: Telegram, Drive ou pasta do computador — todos expõem getMediaInfo() e streamRange() (pedaços com cache).
   async function serveVideo(src, req, res, courseId, msgId) {
     const { size, mime } = await src.getMediaInfo(courseId, msgId);
     let start = 0;
