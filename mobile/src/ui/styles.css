@@ -1685,3 +1685,6 @@ body:not(.tv) #btn-resume-course svg { flex: none; }
 /* notícia sem foto: usa o espaço do cartão para mostrar mais texto */
 @media (min-width: 900px) { body:not(.tv) .nw-card:not(:has(.nw-ph)) .nw-sum { -webkit-line-clamp: 9; } }
 @media (max-width: 599px) { .acc-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .acc-nav button { padding: 0 10px; border-radius: 14px; text-align: left; line-height: 1.2; } }
+.pcapp-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.pcapp-link { margin: 0; padding: 0 18px 14px; font-size: 13px; overflow-wrap: anywhere; }
+.pcapp-link a { color: var(--accent); }

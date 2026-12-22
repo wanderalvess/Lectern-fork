@@ -34,6 +34,24 @@ export async function checkUpdate(force = false) {
   }
 }
 
+// ---------- Lectern para computador (Windows): instalador da versão publicada mais recente ----------
+export const DESKTOP_PAGE = 'https://github.com/wanderalvess/Lectern-fork/releases';
+// Do endereço da release sai o do instalador; se o formato mudar, fica a página da release.
+export function desktopFrom(d) {
+  if (!d || !/^\d+(\.\d+)+$/.test(d.version || '') || !String(d.url || '').startsWith(DESKTOP_PAGE + '/')) return null;
+  const tag = DESKTOP_PAGE + '/tag/desktop-v' + d.version;
+  return { version: d.version, url: d.url === tag ? `${DESKTOP_PAGE}/download/desktop-v${d.version}/Lectern-Setup-${d.version}.exe` : d.url };
+}
+export async function desktopInfo() {
+  try {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(BASE + '/version.json?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(to);
+    return r.ok ? desktopFrom((await r.json()).desktop) : null;
+  } catch { return null; }
+}
+
 // ---------- instalar dentro do app (só no Android; fora dele abre o link da release) ----------
 const native = Capacitor.getPlatform() === 'android';
 const Updater = native ? registerPlugin('Updater') : null;

@@ -7,7 +7,7 @@ import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
 import { photosHtml, photosBind, photosLoad, photosViewerClose, photosViewerOpen } from './photos.js';
 import { audioHtml, audioBind, audioLoad, audioSetup, audioPause, audioOnChange } from './audio.js';
-import { checkUpdate, currentVersion, canUpdateInApp, installUpdate, continueInstall, openInstallSettings } from './update.js';
+import { desktopInfo, DESKTOP_PAGE, checkUpdate, currentVersion, canUpdateInApp, installUpdate, continueInstall, openInstallSettings } from './update.js';
 import { cacheSize, cacheClear, cacheByCourse, cacheClearCourse, fmtBytes } from './comic-cache.js';
 import { mcSize, mcCount, mcClear, mcLimitMb, mcSetLimitMb, LIMITS } from './media-cache.js';
 import { feedSavedSize, feedClearSaved } from './feed-store.js';
@@ -1442,6 +1442,34 @@ function accPane(id, icon, html) {
     <header class="acc-h"><h2 id="acc-h-${id}">${t('m.acc.' + id)}</h2><p>${t('m.acc.' + id + 'D')}</p></header>
     ${html}</section>` };
 }
+// Lectern para computador: no Windows baixa direto; em outro aparelho o instalador não serve, então copia o link.
+const onWindows = () => /Windows/.test(navigator.userAgent);
+const pcUrl = () => (state.pcApp ? state.pcApp.url : DESKTOP_PAGE);
+function pcAppHtml() {
+  const ver = state.pcApp ? ' · ' + t('m.update.ver', { v: esc(state.pcApp.version) }) : '';
+  return settingRow(t('m.pcapp.row') + ver, t(onWindows() ? 'm.pcapp.hintWin' : 'm.pcapp.hint'), onWindows()
+    ? `<a class="m-btn sm pcapp-btn" id="pcapp-get" href="${esc(pcUrl())}" target="_blank" rel="noopener">${t('m.pcapp.get')}</a>`
+    : `<button class="m-btn secondary sm" id="pcapp-copy">${t('m.pcapp.copy')}</button>`)
+    + (onWindows() ? '' : `<p class="pcapp-link"><a href="${esc(pcUrl())}" target="_blank" rel="noopener">${esc(pcUrl().replace('https://', ''))}</a></p>`);
+}
+function bindPcApp() {
+  document.getElementById('pcapp-copy')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    let ok = false;
+    try { await navigator.clipboard.writeText(pcUrl()); ok = true; } catch { // sem permissão: copia pela seleção; se nem assim, o endereço fica selecionado
+      const a = document.querySelector('.pcapp-link a'); if (a) { getSelection().selectAllChildren(a); ok = document.execCommand('copy'); }
+    }
+    b.textContent = t(ok ? 'm.pcapp.copied' : 'm.pcapp.select');
+  });
+}
+async function pcAppLoad() {
+  if (state.pcApp || state._pcAppBusy) return;
+  state._pcAppBusy = true;
+  state.pcApp = await desktopInfo();
+  state._pcAppBusy = false;
+  const box = document.getElementById('pcapp');
+  if (state.pcApp && box) { box.innerHTML = pcAppHtml(); bindPcApp(); }
+}
 const accSec = () => state.accSec || 'main';
 const accMore = (title, hint, body) => `<details class="acc-more"><summary><span class="m-setting-text"><span class="m-setting-title">${title}</span>${hint ? `<span class="m-setting-hint">${hint}</span>` : ''}</span>${icons.chev()}</summary>${body}</details>`;
 function renderAccount() {
@@ -1556,7 +1584,10 @@ function renderAccount() {
       <div class="m-sec-label">${t('m.update.btn')}</div>
       <div class="m-group">
         ${state.update ? `<div class="acc-pad">${updateCardHtml()}</div>` : settingRow(`Lectern Mobile · ${t('m.update.ver', { v: esc(currentVersion().name) })}`, `<span id="upd-msg">${esc(state.updMsg || '')}</span>`, window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? `<button id="btn-upd-check" class="m-btn secondary sm">${t('m.update.check')}</button>` : '')}
-      </div>`}
+      </div>
+
+      <div class="m-sec-label">${t('m.pcapp.title')}</div>
+      <div class="m-group" id="pcapp">${pcAppHtml()}</div>`}
 
       <div class="m-sec-label">${t('m.about.title')}</div>
       <div class="m-group">
@@ -3174,6 +3205,7 @@ function bindMainEvents() {
     const info = document.getElementById('covers-info'); if (info) info.textContent = t('m.covers.count', { n: 0 });
   });
   document.getElementById('btn-upd-check')?.addEventListener('click', checkUpdateNow);
+  if (document.getElementById('pcapp')) { bindPcApp(); pcAppLoad(); }
   document.getElementById('btn-about-news')?.addEventListener('click', () => openAbout('news'));
   document.getElementById('btn-about-legal')?.addEventListener('click', () => openAbout('legal'));
   document.getElementById('btn-redo-intro')?.addEventListener('click', () => { startSetup(true); render(); window.scrollTo(0, 0); });

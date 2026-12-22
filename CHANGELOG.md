@@ -47,6 +47,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.6.2 — em teste
+- Em **Conta > Sobre**, download do Lectern para Windows na versão mais recente; no celular, copia o link para abrir no computador.
+
 ### 3.6.1 — 2026-12-22
 - **Montar sua biblioteca** só aparece para quem ainda não organizou nada: em outro aparelho ou navegador, vale o que já está na conta. Depois de confirmar ou deixar para depois, não volta.
 - No navegador, a lista de canais usa a largura da tela, em duas colunas.

@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.2', 'Lectern para computador', [
+      'Em Conta > Sobre, baixe o Lectern para Windows ou copie o link para abrir no computador.',
+    ]],
     ['3.6.1', 'Menos perguntas ao abrir', [
       '"Montar sua biblioteca" só aparece para quem ainda não organizou nada; em outro aparelho, vale o que está na sua conta.',
       'Passo a passo com links para gerar a chave do TMDB, em Conta.',
@@ -65,6 +68,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.2', 'Lectern for your computer', [
+      'In Account > About, download Lectern for Windows or copy the link to open on your computer.',
+    ]],
     ['3.6.1', 'Fewer questions on startup', [
       '"Build your library" only shows up if you have not organized anything yet; on another device, your account settings apply.',
       'Step-by-step guide with links to get the TMDB key, in Account.',
@@ -126,6 +132,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.2', 'Lectern para el computador', [
+      'En Cuenta > Acerca de, descarga Lectern para Windows o copia el enlace para abrirlo en el computador.',
+    ]],
     ['3.6.1', 'Menos preguntas al abrir', [
       '"Arma tu biblioteca" solo aparece si aún no organizaste nada; en otro dispositivo vale lo que está en tu cuenta.',
       'Guía paso a paso con enlaces para obtener la clave de TMDB, en Cuenta.',
