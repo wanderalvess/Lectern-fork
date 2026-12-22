@@ -47,7 +47,7 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
-### 3.6.2 — em teste
+### 3.6.2 — 2026-12-22
 - Em **Conta > Sobre**, download do Lectern para Windows na versão mais recente; no celular, copia o link para abrir no computador.
 
 ### 3.6.1 — 2026-12-22

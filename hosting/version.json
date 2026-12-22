@@ -1,13 +1,13 @@
 {
-    "versionCode": 28,
-    "versionName": "3.6.1",
+    "versionCode": 29,
+    "versionName": "3.6.2",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Conta dividida em categorias, telas mais fáceis de ler no navegador e no tablet deitado, passo a passo para gerar a chave do TMDB, e o app não pede mais o telefone quando só a conexão com o Telegram falha.",
+    "notes": "Em Conta > Sobre, download do Lectern para Windows na versão mais recente; no celular, copia o link para abrir no computador.",
     "desktop": {
         "version": "1.6.1",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.6.1",
         "notes": "O login do Telegram só é pedido quando a sessão acabou de verdade, e passo a passo para gerar a chave do TMDB em Conta online."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "acdddffb0beddfbf6115e6dcb2fec56ef416188fc862da2e73946df36490b91e"
+    "sha256": "cec6f428fed1dae258a5dfad80dc129a92b172dc00e5da5d7d0c4342d1e99424"
 }
