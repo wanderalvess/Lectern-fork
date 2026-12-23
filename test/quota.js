@@ -2,6 +2,7 @@
 const assert = require('assert');
 const { CastBridge } = require('../src/cast-bridge');
 const { SyncService } = require('../core/sync');
+const { TvClient } = require('../src/tv-client');
 
 const realTimeout = global.setTimeout, realClear = global.clearTimeout, realNow = Date.now;
 let t = 1.8e12, seq = 0;
@@ -75,6 +76,26 @@ const show = (name, u, max) => { console.log(`${u.r <= max[0] && u.w <= max[1] ?
   phone(false); await run(60000);
   assert.deepStrictEqual(got, ['play', 'pause'], 'comando velho não toca sozinho');
   host.stop(); phone(true); queue.clear();
+
+  // este computador como controle de uma TV com o Lectern (src/tv-client.js), com a TV de verdade do outro lado
+  for (const k of Object.keys(docs)) delete docs[k];
+  const pcSync = { signedIn: true, remoteList: () => api.remoteTvList(), remoteGet: (k, i) => get(`${k}/${i}`), remotePut: (k, i, d) => put(`${k}/${i}`, d) };
+  let last = null; const pc = new TvClient({ sync: pcSync, send: (e) => { last = e; } });
+  pc.open(); show('computador: seletor esquecido aberto 1 h, conta sem TV', await measure(() => run(H)), [45, 0]);
+  pc.close(); queue.clear();
+  assert.deepStrictEqual(await measure(() => run(5 * H)), { r: 0, w: 0 }, 'seletor fechado: nenhuma leitura');
+  playing = { st: 'idle' }; got.length = 0; document.hidden = true;
+  const host2 = startTvHost({ api, tvId: id, name: 'TV LG', enabled: () => true, getState: () => playing, onCommand: async (c) => { got.push(c.t); if (c.t === 'play' && c.a.c === '1') playing = { st: 'playing', c: c.a.c, l: c.a.l, pos: 0, dur: 7200 }; if (c.t === 'stop') playing = { st: 'idle' }; } });
+  await run(2 * H); // a TV dormiu
+  pc.open(); took = 0; while (!(last && last.tvs.length) && took < 90) { await run(1000); took++; }
+  console.log(`✓ TV dormindo aparece no computador em ${took} s`); assert.ok(took <= 45, 'demorou ' + took);
+  await pc.command(id, 'play', { c: '1', l: '2' }); await pc.watch(id); pc.close(); await run(8000);
+  assert.deepStrictEqual([got, last.pending, last.problem, last.tvs[0].state.st], [['play'], '', null, 'playing'], 'toca e a tela fica sabendo');
+  show('computador: 1 h com o controle aberto (com as leituras da própria TV)', await measure(() => run(H)), [3500, 280]); // a TV sozinha faz umas 2.400
+  await pc.command(id, 'play', { c: '99', l: '1' }); await run(40000);
+  assert.strictEqual(last.problem && last.problem.code, 'NO_CHANNEL', 'canal que a TV não tem');
+  pc.unwatch(); host2.stop(); queue.clear();
+  assert.deepStrictEqual(await measure(() => run(5 * H)), { r: 0, w: 0 }, 'controle fechado: nenhuma leitura');
 
   // computador ligado com a ponte e três TVs na rede
   for (const k of Object.keys(docs)) delete docs[k];

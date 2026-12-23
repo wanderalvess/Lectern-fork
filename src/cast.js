@@ -1,5 +1,6 @@
 const dgram = require('dgram');
 const os = require('os');
+const { isLanIp } = require('../core/pc-link');
 
 // Transmissão para TVs por DLNA/UPnP (Samsung, LG, Roku...): acha as TVs na rede local (SSDP)
 // e manda a elas o endereço do vídeo (AVTransport). A TV busca o arquivo direto do servidor do app,
@@ -19,6 +20,32 @@ const tag = (xml, name) => { const m = new RegExp(`<(?:\\w+:)?${name}[^>]*>([\\s
 // "1:02:03" <-> segundos
 const toClock = (sec) => { const s = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const fromClock = (t) => { const p = String(t || '').split(':').map(Number); return p.length === 3 && p.every((x) => x >= 0) ? p[0] * 3600 + p[1] * 60 + p[2] : 0; };
+
+// A resposta SSDP chega por UDP de qualquer aparelho da rede e diz um endereço para o app buscar. Só vale endereço
+// da própria rede local (a TV); nunca um site de fora nem um serviço deste computador.
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+const isLoopback = (ip) => /^127\./.test(String(ip));
+function lanDevice(url, localIp) {
+  const h = hostOf(url);
+  if (!isLanIp(h) && !/^169\.254\.\d{1,3}\.\d{1,3}$/.test(h)) return false;
+  return !isLoopback(h) || isLoopback(localIp); // 127.x só quando a busca foi feita em 127.x (testes)
+}
+// Resposta de um aparelho da rede, com teto de tamanho.
+async function textCapped(r, max = 512 * 1024) {
+  if (Number(r.headers.get('content-length')) > max) throw new Error('TV_REPLY_TOO_BIG');
+  if (!r.body) return '';
+  const chunks = [];
+  let n = 0;
+  const reader = r.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { reader.cancel().catch(() => {}); throw new Error('TV_REPLY_TOO_BIG'); }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 function lanAddresses() {
   return Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
@@ -103,7 +130,7 @@ class DlnaCast {
       s.on('error', () => {});
       s.on('message', (msg) => {
         const r = parseSsdp(msg.toString());
-        if (r && !locations.has(r.location)) locations.set(r.location, ip);
+        if (r && lanDevice(r.location, ip) && !locations.has(r.location) && locations.size < 64) locations.set(r.location, ip);
       });
       s.bind(0, ip, () => {
         const shout = () => { for (const q of queries) { try { s.send(q, target.port, target.addr); } catch {} } };
@@ -116,9 +143,13 @@ class DlnaCast {
     const found = new Map();
     await Promise.all([...locations].map(async ([location, localIp]) => {
       try {
-        const r = await fetch(location, { signal: AbortSignal.timeout(4000) });
-        const dev = parseDevice(await r.text(), location);
+        const r = await fetch(location, { redirect: 'error', signal: AbortSignal.timeout(4000) });
+        const dev = parseDevice(await textCapped(r), location);
         if (!dev) return;
+        // Os endereços de controle têm de ser do mesmo aparelho que respondeu.
+        const host = hostOf(location);
+        if (hostOf(dev.av.url) !== host) return;
+        if (dev.rc && hostOf(dev.rc.url) !== host) dev.rc = null;
         const id = dev.udn || location;
         found.set(id, { id, name: dev.name, model: [dev.manufacturer, dev.model].filter(Boolean).join(' '), av: dev.av, rc: dev.rc, localIp });
       } catch { /* aparelho não respondeu: fica de fora */ }
@@ -139,8 +170,8 @@ class DlnaCast {
     if (!s) throw new Error(`TV has no ${svc} service`);
     const { headers, body } = buildSoap(s.type, action, args);
     // Consultas respondem na hora; trocar de estado demora (a LG leva de 4 a 9 s para abrir o reprodutor).
-    const r = await fetch(s.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(/^Get/.test(action) ? 6000 : 25000) });
-    const text = await r.text();
+    const r = await fetch(s.url, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(/^Get/.test(action) ? 6000 : 25000) });
+    const text = await textCapped(r);
     if (!r.ok) {
       const f = parseFault(text);
       const e = new Error(f.description || `TV error ${r.status} (${action})`);
@@ -196,4 +227,4 @@ class DlnaCast {
   }
 }
 
-module.exports = { DlnaCast, parseDevice, parseSsdp, buildSearch, buildDidl, buildSoap, parseFault, toClock, fromClock, DLNA_FEATURES, RENDERER, SSDP_ADDR, SSDP_PORT };
+module.exports = { DlnaCast, lanDevice, parseDevice, parseSsdp, buildSearch, buildDidl, buildSoap, parseFault, toClock, fromClock, DLNA_FEATURES, RENDERER, SSDP_ADDR, SSDP_PORT };

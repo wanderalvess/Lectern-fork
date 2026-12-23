@@ -25,12 +25,23 @@ const NO_RETRY = /STATE_TOO_LARGE|NOT_SIGNED_IN|INVALID_REFRESH_TOKEN|TOKEN_EXPI
 const TV_ABANDONED = 30 * 24 * 3600 * 1000; // TV sem sinal há 30 dias: o documento dela é apagado
 const MAX_JSON = 900 * 1024; // limite de 1 MB por documento do Firestore
 
+// O que vem da conta é só dado: uma chave chamada "__proto__", "constructor" ou "prototype" mexeria nos objetos
+// do próprio app (prototype pollution). Essas chaves são descartadas, em qualquer nível.
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function cleanKeys(v, depth = 0) {
+  if (!v || typeof v !== 'object' || depth > 6) return v;
+  if (Array.isArray(v)) return v.map((x) => cleanKeys(x, depth + 1));
+  const out = {};
+  for (const [k, x] of Object.entries(v)) if (!BAD_KEYS.has(k)) out[k] = cleanKeys(x, depth + 1);
+  return out;
+}
+
 // Junta o estado local com o da nuvem, sem perder nada: progresso por aula vence quem
 // tem `updated` maior; "último" vence o mais recente; biblioteca e dispensados são união
 // (dispensado: o mais recente); anotações: a nuvem preenche o que falta e vence se for mais nova.
 function mergeState(local, remote, remoteAt = 0, localAt = 0) {
   const out = { progress: {}, notes: {}, last: null, dismissed: {}, library: {}, hidden: {}, kinds: {}, comics: {}, favorites: {} };
-  const L = local || {}, R = remote || {};
+  const L = cleanKeys(local || {}), R = cleanKeys(remote || {});
   for (const src of [L.progress || {}, R.progress || {}]) {
     for (const [cid, lessons] of Object.entries(src)) {
       const dst = (out.progress[cid] ||= {});
@@ -179,7 +190,9 @@ class SyncService {
   async resetPassword(email) {
     const e = String(email || '').trim();
     if (!e) throw new Error('EMAIL_OR_PASSWORD_MISSING');
-    await this._post(`${AUTH}:sendOobCode?key=${CONFIG.apiKey}`, { requestType: 'PASSWORD_RESET', email: e });
+    // E-mail sem conta responde igual a e-mail com conta: quem pede não descobre quem está cadastrado.
+    try { await this._post(`${AUTH}:sendOobCode?key=${CONFIG.apiKey}`, { requestType: 'PASSWORD_RESET', email: e }); }
+    catch (err) { if (!/EMAIL_NOT_FOUND/.test(err.message)) throw err; }
   }
 
   signOut() {
@@ -427,4 +440,4 @@ function normalizePhone(p) {
   return /^\+\d{8,15}$/.test(v) ? v : '';
 }
 
-module.exports = { SyncService, mergeState, normalizePhone };
+module.exports = { SyncService, mergeState, normalizePhone, cleanKeys };

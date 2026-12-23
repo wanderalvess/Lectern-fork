@@ -26,7 +26,31 @@
     return { id: m.id, p: m.poster_path || '', o: m.overview || '', g: (m.genre_ids || []).map((i) => genres[i]).filter(Boolean), r: Math.round((m.vote_average || 0) * 10) / 10, y: (m.release_date || '').slice(0, 4) };
   }
 
+  // Séries: o nome do canal ("Nome da Série Dublado - …") vira a busca; vale para todos os episódios.
+  let tvGenres = null;
+  const showName = (title) => cleanName(String(title || '').split(/\s[-–—|:]\s/)[0]);
+  const tvKey = (name) => 'tv:' + name.toLowerCase();
+  async function loadTv(title) {
+    const name = showName(title);
+    if (!name || !hasKey) return 0;
+    const k = tvKey(name);
+    if (k in cache) return cache[k];
+    if (!tvGenres) {
+      const g = await window.api.tmdb('/genre/tv/list?language=pt-BR');
+      tvGenres = Object.fromEntries((g.genres || []).map((x) => [x.id, x.name]));
+    }
+    const r = await window.api.tmdb(`/search/tv?query=${encodeURIComponent(name)}&language=pt-BR&include_adult=false`);
+    const m = r.results && r.results[0];
+    cache[k] = m ? { id: m.id, n: m.name || '', p: m.poster_path || '', o: m.overview || '', g: (m.genre_ids || []).map((i) => tvGenres[i]).filter(Boolean), r: Math.round((m.vote_average || 0) * 10) / 10, y: (m.first_air_date || '').slice(0, 4) } : 0;
+    persist();
+    return cache[k];
+  }
+
   window.TMDB = {
+    loadTv,
+    tvCached(title) { return cache[tvKey(showName(title))] || null; },
+    // Dados do filme, 0 = não achou (ou falhou agora), undefined = ainda não buscou.
+    state(l, year) { const k = keyOf(cleanName(l.title), year); return k in cache ? cache[k] : failed.has(k) ? 0 : undefined; },
     async init() { try { hasKey = await window.api.tmdbHas(); } catch { hasKey = false; } return hasKey; },
     get has() { return hasKey; },
     info(l, year) { const v = cache[keyOf(cleanName(l.title), year)]; return v || null; }, // 0/undefined = não achou

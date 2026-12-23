@@ -5,6 +5,30 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.7.0 — 2026-12-23
+- **Segurança**: livro EPUB não consegue mais travar o app nem carregar arquivos de fora; as portas abertas na rede local (vídeo para a TV, vídeos do PC no celular) param de responder a quem erra a chave várias vezes; a busca de TVs só fala com aparelhos da própria rede; o app instalado não aceita modo de depuração nem pedidos de câmera, microfone ou localização; o botão Atualizar só abre a página oficial; dados vindos da conta são filtrados antes de entrar no app.
+- **Aba Vídeos**: destaque com Continuar, fileiras por tipo (filmes, séries, anime, vídeos, esportes) e filtros. "Meus cursos" fica só com cursos.
+- **Canais de filmes em grade de cartazes**, com as versões do mesmo título (dublado, legendado, qualidades) num cartaz só, ficha com sinopse, filtros e busca. Canais com milhares de filmes carregam aos poucos.
+- **Página da série e do anime**: capa, sinopse, temporadas, botão para continuar no episódio certo e baixar a temporada. Os textos dizem filme, episódio ou vídeo, e "aula" só em curso.
+- **Aba Leitura**: "Lendo agora", uma estante por canal, capas e edições da mesma série agrupadas. "Continuar lendo" também no Início.
+- **Leitor novo**: zoom, ajuste à largura ou à página inteira, tela cheia, atalhos de teclado, tamanho da letra e cores escuro, sépia e claro nos livros EPUB, inverter cores no PDF e volta à página em que parou. Quadrinhos CBZ grandes abrem sem baixar o arquivo inteiro.
+- Livros em PDF que usam fontes comuns (Times, Helvetica) sem embutir não saem mais em branco.
+- **Abrir sem internet**: quem já entrou no Telegram chega aos vídeos baixados, aos Vídeos do PC e às edições já abertas, com o aviso "Sem conexão". O app volta ao normal sozinho quando a internet volta, sem interromper o que está tocando.
+- **Bibliotecas** com busca, filtros por tipo com contagem (inclusive Ocultos), uma só escolha de tipo por canal, com ícone e explicação, e botão de ocultar ou mostrar.
+- **Montar sua biblioteca**: sugere o tipo de cada canal pelo nome, a pessoa revisa e confirma de uma vez. Aparece sozinha só para quem ainda não organizou nada e pode ser reaberta em Bibliotecas ou na Conta.
+- **Início** com as últimas notícias e os dias seguidos de uso; a mãozinha da saudação não vira mais uma mancha roxa.
+- **Explorar**: notícias novas marcadas e lidas mais apagadas; fotos com zoom, arrastar e salvar imagem; notícias, fotos e listas ficam guardadas no computador, aparecem na hora e sem internet, com limite, espaço usado e limpeza em Downloads e na Conta.
+- **Conta** em categorias (Sua conta, TV e celular, Preferências, Capas de filmes, Armazenamento, Sobre) e lista de aparelhos conectados ao Telegram, com encerrar sessão após confirmação.
+- **Controlar a TV com o Lectern aberto**: em Transmitir (e em Conta > TV e celular) aparecem as TVs com o Lectern na mesma conta, mesmo fora da rede. Dá para mandar tocar, pausar, avançar, trocar de vídeo e parar, vendo a posição. Vale para vídeos de canais do Telegram; os do Google Drive e do PC continuam indo para as TVs da rede (DLNA).
+- **Entrar no Telegram por QR code**, ao lado do telefone: o código se renova sozinho, aceita a senha em duas etapas e nunca é gravado nem enviado à conta.
+- **Atalhos de teclado à vista**: a tecla `?` e botões no player, no leitor, no menu do usuário e na Conta abrem a lista, começando pela tela em que a pessoa está.
+- **Atualizar por dentro do app**: baixa o instalador com progresso e cancelar, confere se o arquivo é o original (SHA-256) e só abre depois do clique. Se algo não bater, apaga o arquivo e oferece a página de versões.
+- O menu do usuário não fica mais atrás do destaque do Início, e a lista de TVs abre para cima quando a janela é baixa.
+- Na menor janela, o menu lateral aparece inteiro, e as telas não repetem a animação de entrada a cada atualização.
+- Primeira abertura de canais de filmes e vídeos bem mais rápida: só as mensagens perto dos vídeos são lidas para achar as sinopses.
+- A sincronização que falha tenta de novo sozinha, também quando a internet volta, e a Conta acompanha as sincronizações automáticas.
+- O leitor de PDF não executa código escondido dentro de um arquivo (CVE-2024-4367).
+
 ### 1.6.1 — 2026-12-22
 - Passo a passo com links para gerar a chave do TMDB, em Conta online.
 - O login do Telegram só é pedido quando a sessão acabou de verdade; se a conexão falhar ao abrir, o app tenta de novo sozinho.

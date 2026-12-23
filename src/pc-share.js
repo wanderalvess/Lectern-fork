@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { bridgeId } = require('./cast-bridge');
 const { PIECE, SKEW, isLanIp, linkKeys, checkText, seal } = require('../core/pc-link');
+const { attemptGuard, hardenServer, remoteIp } = require('./guard');
 
 // Vídeos do computador no celular: com a opção ligada (Conta online), este computador atende na rede local os celulares
 // da mesma conta Lectern. Entrega só a lista das pastas escolhidas e os vídeos achados nelas, tudo cifrado (core/pc-link.js).
@@ -22,6 +23,7 @@ class PcShare {
     Object.assign(this, { onActive() {}, ips: lanIps, now: Date.now }, deps);
     this.server = null; this.port = 0; this.keys = null;
     this._sig = ''; this._pubAt = 0; this._timer = null; this._busyT = null; this._chain = Promise.resolve();
+    this.guard = attemptGuard({ now: () => this.now() }); // assinatura errada várias vezes: o endereço fica sem resposta
   }
   start() { if (!this._timer) this._timer = setInterval(() => this.check(), CHECK_EVERY); return this.check(); }
   stop() { clearInterval(this._timer); this._timer = null; this._close(); }
@@ -48,7 +50,7 @@ class PcShare {
     let key = this.store.getSecret(KEY);
     if (!key) { key = crypto.randomBytes(32).toString('hex'); this.store.setSecret(KEY, key); }
     this.keys = await linkKeys(key);
-    const srv = http.createServer((q, r) => this._handle(q, r));
+    const srv = hardenServer(http.createServer((q, r) => this._handle(q, r)));
     const listen = (port) => new Promise((ok, no) => { srv.once('error', no); srv.listen(port, () => { srv.off('error', no); ok(); }); });
     const last = Number(this.store.data.settings.pcSharePort) || 0; // a mesma porta de sempre, se estiver livre
     try { await listen(last); } catch (e) { if (!last) throw e; await listen(0); }
@@ -70,11 +72,12 @@ class PcShare {
   async _handle(req, res) {
     const end = (status, body) => { res.writeHead(status, { 'Content-Length': body ? body.length : 0, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }); res.end(body); };
     try {
-      const from = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      const from = remoteIp(req);
+      if (this.guard.blocked(from)) return end(429);
       const keys = this.keys, u = new URL(req.url, 'http://pc');
       const t = u.searchParams.get('t'), text = `${u.pathname}|${t}`;
       // sem a assinatura certa, não diz nem o que é
-      if (!keys || req.method !== 'GET' || !isLanIp(from) || !(await checkText(keys, text, u.searchParams.get('s')))) return end(404);
+      if (!keys || req.method !== 'GET' || !isLanIp(from) || !(await checkText(keys, text, u.searchParams.get('s')))) { this.guard.fail(from); return end(404); }
       if (!(Math.abs(this.now() - Number(t)) <= SKEW)) return end(409, Buffer.from(String(this.now())));
       const data = await this._answer(u.pathname.split('/').filter(Boolean).map(decodeURIComponent));
       end(200, await seal(keys, text, data));

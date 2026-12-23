@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, powerSaveBlocker, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./src/store');
@@ -10,8 +10,13 @@ const { LocalService, isLocalId } = require('./src/local');
 const { PcShare } = require('./src/pc-share');
 const { DriveService, isDriveId } = require('./src/drive');
 const { Downloads } = require('./src/downloads');
+const { ReadingService } = require('./src/reading');
+const { FeedStore, photoFileName } = require('./src/feeds');
+const { TvClient } = require('./src/tv-client');
+const { Updater } = require('./src/updater');
+const library = require('./src/library');
 const { SyncService } = require('./core/sync');
-const { APP_NAME, resolveLang } = require('./renderer/i18n');
+const { APP_NAME, resolveLang, translate } = require('./renderer/i18n');
 
 // The app used to be called "TeleCursos": keep the user's data (session, progress, notes)
 // by moving the old data folder to the new name on first launch.
@@ -27,7 +32,7 @@ const { APP_NAME, resolveLang } = require('./renderer/i18n');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, store, tg, sync, drive, local, media, cast, bridge, share, downloads, mediaBase = '';
+let win, store, tg, sync, drive, local, media, cast, bridge, share, downloads, reading, feeds, tvs, updater, mediaBase = '';
 
 // Fonte de um curso: Telegram, Google Drive ou pasta deste computador. Só o Telegram usa id numérico de aula.
 const sourceOf = (courseId) => (isLocalId(courseId) ? local : isDriveId(courseId) ? drive : tg);
@@ -52,6 +57,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged, // no app instalado não há ferramentas de desenvolvedor
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -61,15 +67,51 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.on('did-start-loading', () => { tvs.reset(); tg.qrLoginStop(); }); // recarregou: ninguém está com a TV ou o QR na tela
+  // Fechar no meio da atualização joga fora o que já baixou: pergunta antes.
+  win.on('close', (e) => {
+    if (!updater.running) return;
+    const t = (k) => translate(store.data.settings.lang, k);
+    const r = dialog.showMessageBoxSync(win, { type: 'question', message: t('upd.closeQ'), detail: t('upd.closeD'), buttons: [t('upd.closeNo'), t('upd.closeYes')], defaultId: 0, cancelId: 0, noLink: true });
+    if (r === 1) updater.cancel(); else e.preventDefault();
+  });
 }
 
+// O botão "Atualizar" só abre a página de versões do projeto ou a hospedagem dele, sempre por https.
+function updateUrl(u) {
+  try {
+    const x = new URL(String(u || ''));
+    if (x.protocol === 'https:' && !x.username && (x.hostname === 'lectern-sync-wa.web.app' || (x.hostname === 'github.com' && x.pathname.startsWith('/wanderalvess/Lectern-fork/')))) return x.href;
+  } catch {}
+  return 'https://github.com/wanderalvess/Lectern-fork/releases';
+}
+
+// A janela só precisa de tela cheia. Câmera, microfone, localização, notificações, USB etc. ficam negados,
+// venha o pedido de onde vier.
+function lockPermissions() {
+  const ALLOWED = new Set(['fullscreen']);
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_wc, permission, done) => done(ALLOWED.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED.has(permission));
+}
+// Nenhuma página dentro do app cria <webview>, abre outra janela ou navega para fora.
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-attach-webview', (e) => e.preventDefault());
+  if (contents.getType() !== 'window') {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (e) => e.preventDefault());
+  }
+});
+
 async function boot() {
+  lockPermissions();
   const dir = app.getPath('userData');
   store = new Store(dir, safeStorage);
   // First run: follow the system language (English, Spanish or Brazilian Portuguese).
   if (!store.data.settings.lang) { store.setSettings({ lang: resolveLang(app.getLocale()) }); store.flush(); }
   tg = new TelegramService({ store, dataDir: dir });
   sync = new SyncService(store);
+  sync.onStatus = (s) => send({ type: 'sync', sync: s }); // a tela Conta online acompanha também as automáticas
   sync.sync().catch(() => {}); // ao abrir: traz o progresso de outros aparelhos (se houver conta)
   tg.on('event', send);
   drive = new DriveService({ store, dataDir: dir, openBrowser: (url) => shell.openExternal(url) });
@@ -79,11 +121,20 @@ async function boot() {
   // Baixados para ver offline: Vídeos/Lectern (a pasta Vídeos pode não existir em alguns sistemas: cai em Documentos).
   let dlDir;
   try { dlDir = path.join(app.getPath('videos'), 'Lectern'); } catch { dlDir = path.join(app.getPath('documents'), 'Lectern'); }
-  if (process.env.LECTERN_DL_DIR) dlDir = process.env.LECTERN_DL_DIR; // só para testes
+  if (!app.isPackaged && process.env.LECTERN_DL_DIR) dlDir = process.env.LECTERN_DL_DIR; // só para testes (o app instalado ignora)
   downloads = new Downloads({ tg, drive, dir: dlDir, indexFile: path.join(dir, 'downloads.json'), send });
+  reading = new ReadingService({ tg, drive, dir: path.join(dir, 'reading'), send });
+  feeds = new FeedStore({ dir: path.join(dir, 'feeds'), thumbs: tg.thumbCache.dir, limitMb: () => store.data.settings.feedLimit });
+  tg.thumbCache.onPhoto = () => feeds.photoSaved();
   media = createMediaServer(tg, drive, downloads, local);
   mediaBase = await media.start();
   cast = new DlnaCast();
+  tvs = new TvClient({ sync, send, paused: () => !win || win.isDestroyed() || win.isMinimized() });
+  updater = new Updater({
+    dir: path.join(dir, 'updates'), current: app.getVersion(), enabled: process.platform === 'win32', send,
+    open: (file) => shell.openPath(file), quit: () => app.quit(),
+    busy: () => downloads.list().some((e) => e.st === 'run' || e.st === 'queued'),
+  });
 
   const h = (name, fn) => ipcMain.handle(name, async (_e, ...args) => {
     try { return { ok: true, data: await fn(...args) }; }
@@ -94,6 +145,7 @@ async function boot() {
     hasCredentials: tg.hasCredentials(),
     loggedIn: tg.loggedIn,
     auth: tg.auth,
+    hasSession: !!store.getSecret('session'), // tem conta guardada: sem internet, abre mesmo assim
     base: mediaBase,
     settings: store.data.settings,
     encrypted: safeStorage.isEncryptionAvailable(),
@@ -102,55 +154,108 @@ async function boot() {
   h('init', () => tg.init());
   h('login', () => { tg.login().catch((e) => send({ type: 'login-failed', message: e.message })); return true; });
   h('submit', (kind, value) => tg.submit(kind, value));
-  h('logout', () => tg.logout());
+  // Entrar por QR: o código (token) só vai para a tela, pelo evento login-qr; nada é gravado nem enviado à conta.
+  h('qrStart', () => { tg.qrLogin().catch(() => {}); return true; });
+  h('qrStop', () => { tg.qrLoginStop(); return true; });
+  h('logout', async () => { await tg.logout(); await feeds.clear().catch(() => {}); return true; }); // as notícias e fotos guardadas são da conta que saiu
   h('forgetSession', () => tg.forgetSession());
   h('me', () => tg.me());
   // Cursos = canais do Telegram com índice + pastas do Google Drive adicionadas.
   let known = new Map(); // id -> { title, kind }, para a ponte com o celular
   const listAll = async () => {
-    const all = [...local.listCourses(), ...drive.listCourses(), ...(tg.loggedIn ? await tg.listCourses() : [])];
+    // Sem o Telegram (sem internet ao abrir): entram os canais que têm vídeos ou edições já baixados.
+    const all = [...local.listCourses(), ...drive.listCourses(), ...(tg.loggedIn ? await tg.listCourses() : [...library.offlineCourses(downloads.list(), store, tg), ...reading.offlineCourses(store), ...feeds.offlineCourses(store)])]
+      .filter((c, i, arr) => arr.findIndex((x) => String(x.id) === String(c.id)) === i);
+    for (const c of all) { const k = (store.data.kinds || {})[c.id]; if (k) c.picked = k.kind; } // tipo escolhido pela pessoa
     known = new Map(all.map((c) => [String(c.id), { title: c.title, kind: c.kind }]));
     return all;
   };
   h('listCourses', listAll);
+  // "Montar sua biblioteca" só aparece sozinha para quem nunca escolheu tipo nem ocultou canal.
+  h('hasOrganized', () => ['kinds', 'library', 'hidden'].some((k) => Object.keys(store.data[k] || {}).length > 0));
+  // Aparelhos conectados à conta do Telegram
+  h('tgSessions', () => tg.listSessions());
+  h('tgEndSession', (hash) => tg.endOtherSession(hash));
   h('syncStatus', () => sync.status());
   h('syncSignIn', (email, password, create) => sync.signIn(email, password, !!create));
-  h('syncSignOut', async () => { const r = await sync.signOut(); if (share) share.check(); return r; });
+  h('syncSignOut', async () => { tvs.reset(); const r = await sync.signOut(); if (share) share.check(); return r; });
   h('syncSummary', () => sync.summary());
   h('syncSendVerification', () => sync.sendVerification());
   h('syncRefreshVerified', () => sync.refreshVerified());
   h('syncChangePassword', (p) => sync.changePassword(p));
-  h('syncDeleteAccount', () => sync.deleteAccount());
+  h('syncDeleteAccount', () => { tvs.reset(); return sync.deleteAccount(); });
   h('getPhone', () => store.getSecret('phone') || '');
   h('setPhone', (v) => { const p = String(v || '').trim(); if (p) store.setSecret('phone', p); else store.delSecret('phone'); if (sync.signedIn) sync.sync().catch(() => {}); return true; });
   h('forgetPhone', () => sync.forgetPhone());
   h('syncResetPassword', (email) => sync.resetPassword(email));
   h('syncNow', () => sync.sync());
+  h('syncRetry', () => { sync.retryNow(); return true; }); // a internet voltou
   h('setHidden', (courseId, on) => store.setHidden(String(courseId), !!on));
   h('setLibrary', (courseId, on) => tg.setLibrary(String(courseId), !!on));
-  h('getLessons', (courseId, refresh) => sourceOf(courseId).getLessons(courseId, { refresh }));
+  // offline: a janela avisou que está sem conexão; o Telegram e o Drive ficariam esperando a rede para sempre.
+  h('getLessons', (courseId, refresh, offline) => {
+    const src = sourceOf(courseId);
+    if (src !== local && (offline || (src === tg && !tg.loggedIn))) return library.offlineLessons(downloads.list(), store, tg, courseId);
+    if (src !== tg) return src.getLessons(courseId, { refresh });
+    // Canal grande: a lista vai aparecendo enquanto é lida (cada envio espera mais, porque a lista cresce).
+    let next = 0;
+    const onPartial = refresh ? null : (lessons) => { const now = Date.now(); if (now < next || !lessons.length) return; next = now + 1500 + lessons.length / 4; send({ type: 'lessons-partial', courseId: String(courseId), lessons }); };
+    return tg.getLessons(courseId, { refresh, onPartial });
+  });
+  h('getContinue', () => library.continueList(store, tg));
   h('getMaterials', (courseId) => sourceOf(courseId).getMaterials(courseId));
   h('getComics', (courseId) => (isDriveId(courseId) ? drive.getComics(String(courseId)) : tg.getComics(String(courseId))));
   h('getComicsPage', async (courseId, opts = {}) => {
+    if (!isDriveId(courseId) && (opts.offline || !tg.loggedIn)) {
+      const q = String(opts.search || '').toLowerCase();
+      return { items: reading.offlineItems(courseId).filter((c) => !q || (c.title + ' ' + c.fileName).toLowerCase().includes(q)), nextOffset: 0, done: true };
+    }
     if (!isDriveId(courseId)) return tg.getComicsPage(String(courseId), opts);
     const q = String(opts.search || '').toLowerCase(), lim = opts.limit || 60, from = Number(opts.offsetId) || 0;
     const all = (await drive.getComics(String(courseId))).filter((c) => !q || (c.title + ' ' + c.fileName).toLowerCase().includes(q));
     return { items: all.slice(from, from + lim), nextOffset: from + lim, done: from + lim >= all.length };
   });
   h('getFavorites', () => Object.fromEntries(Object.entries(store.data.favorites || {}).filter(([, v]) => v.on).map(([k]) => [k, 1])));
-  h('setFavorite', (key, on) => { (store.data.favorites ||= {})[String(key)] = { on: !!on, at: Date.now() }; store.save(); return true; });
+  h('setFavorite', (key, on, title) => { (store.data.favorites ||= {})[String(key)] = { on: !!on, at: Date.now(), ...(title ? { t: String(title).slice(0, 160) } : {}) }; store.save(); return true; });
   h('getComicProgress', (courseId) => (store.data.comics || {})[String(courseId)] || {});
-  h('setComicPage', (courseId, itemId, page, pos) => {
+  h('setComicPage', (courseId, itemId, page, pos, title) => {
     const all = (store.data.comics ||= {});
     const cid = String(courseId);
-    (all[cid] ||= {})[String(itemId)] = { page: Number(page) || 0, ...(pos > 0 ? { pos: Math.min(1, Number(pos)) } : {}), at: Date.now() };
+    (all[cid] ||= {})[String(itemId)] = { page: Number(page) || 0, ...(pos > 0 ? { pos: Math.min(1, Number(pos)) } : {}), ...(title ? { t: String(title).slice(0, 120) } : {}), at: Date.now() };
+    store.touchDay();
     store.save();
     return true;
   });
-  h('getComicFile', (courseId, msgId, format) => (isDriveId(courseId) ? drive.getComicFile(String(courseId), String(msgId), format) : tg.getComicFile(String(courseId), msgId, format)));
+  h('getStreak', () => store.getStreak());
+  // Leitura: abrir (por trechos ou do arquivo guardado), página, capa e o que está sendo lido
+  const comicItem = (x) => ({ id: x && x.id, title: String((x && x.title) || ''), fileName: String((x && x.fileName) || ''), format: String((x && x.format) || ''), size: Number(x && x.size) || 0, date: Number(x && x.date) || 0 });
+  h('openComic', (courseId, item, course) => reading.open(String(courseId), comicItem(item), course));
+  h('comicPage', (courseId, id, i) => reading.page(String(courseId), id, i));
+  h('comicItem', (courseId, id) => reading.item(String(courseId), id));
+  h('comicCover', (courseId, id) => reading.cover(String(courseId), id));
+  h('comicCoverSource', (courseId, item, course) => reading.coverSource(String(courseId), comicItem(item), course));
+  h('setComicCover', (courseId, id, bytes) => reading.setCover(String(courseId), id, bytes));
+  h('recentReads', () => library.recentReads(store));
+  h('favoriteReads', () => library.favoriteReads(store));
+  h('readingSpace', () => reading.space());
+  h('readingClear', () => reading.clear());
   h('getFeedPage', (courseId, opts) => tg.getFeedPage(String(courseId), opts || {}));
   h('getPhotosPage', (courseId, opts) => tg.getPhotosPage(String(courseId), opts || {}));
   h('getAudioPage', (courseId, opts) => tg.getAudioPage(String(courseId), opts || {}));
+  // Explorar guardado no computador: listas, espaço e limite das imagens, e salvar uma foto onde a pessoa escolher
+  h('feedLoad', (name) => feeds.load(String(name)));
+  h('feedSave', (name, data) => feeds.save(String(name), data));
+  h('feedSpace', () => feeds.space());
+  h('feedClear', () => feeds.clear());
+  h('feedLimit', async (mb) => { store.setSettings({ feedLimit: Number(mb) || 0 }); await feeds.trim(); return feeds.space(); });
+  h('savePhoto', async (courseId, id, title) => {
+    const buf = await tg.getPhotoBytes(String(courseId), Number(id), true);
+    let dir = ''; try { dir = app.getPath('pictures'); } catch {}
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(dir, photoFileName(title, buf, id)) });
+    if (r.canceled || !r.filePath) return false;
+    await fs.promises.writeFile(r.filePath, buf);
+    return r.filePath;
+  });
   h('setKind', (courseId, kind) => tg.setKind(String(courseId), String(kind)));
   h('prefetch', (courseId, lessonId) => { sourceOf(courseId).prefetch(courseId, lessonKey(courseId, lessonId)).catch(() => {}); return true; });
   // Pastas de vídeos deste computador
@@ -179,17 +284,21 @@ async function boot() {
   h('setSettings', (patch) => { const s = store.setSettings(patch); if (share && patch && 'pcShare' in patch) share.check(); return s; });
   // Aviso de versão nova: o mesmo version.json do celular traz o campo `desktop` com a versão do instalador.
   h('appVersion', () => app.getVersion());
-  h('checkUpdate', async () => {
+  // strict (botão "Verificar"): sem rede, avisa em vez de dizer que está em dia.
+  h('checkUpdate', async (strict) => {
     try {
       const r = await fetch('https://lectern-sync-wa.web.app/version.json?t=' + Date.now(), { signal: AbortSignal.timeout(6000) });
       const d = (await r.json()).desktop;
-      if (!d || !d.version) return null;
-      const num = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
-      const a = num(d.version), b = num(app.getVersion());
-      for (let i = 0; i < 3; i++) { if ((a[i] || 0) > (b[i] || 0)) return { name: String(d.version), url: String(d.url || ''), notes: String(d.notes || '') }; if ((a[i] || 0) < (b[i] || 0)) break; }
-    } catch { /* sem rede: sem aviso */ }
+      const u = await updater.check(d);
+      return u && { ...u, url: updateUrl(d.url), notes: String(d.notes || '').slice(0, 600), state: updater.state() };
+    } catch (e) { if (strict) throw e; /* sem rede: sem aviso */ }
     return null;
   });
+  // Baixar, conferir e abrir o instalador (src/updater.js): cada passo depende de um clique.
+  h('updateState', () => updater.state());
+  h('updateDownload', () => { updater.download().catch(() => {}); return true; });
+  h('updateCancel', () => updater.cancel());
+  h('updateInstall', (force) => updater.install(force));
   // Transmitir para a TV (DLNA): o vídeo só fica acessível na rede local enquanto se transmite.
   h('castDiscover', () => cast.discover());
   const playOnTv = async (deviceId, courseId, lessonId, title, start) => {
@@ -227,6 +336,12 @@ async function boot() {
     media.stopLan();
     return true;
   });
+  // TVs com o Lectern aberto na mesma conta: lê a conta só com o seletor ou o controle na tela (src/tv-client.js).
+  h('tvOpen', () => tvs.open());
+  h('tvClose', () => { tvs.close(); return true; });
+  h('tvWatch', (id) => tvs.watch(String(id)));
+  h('tvUnwatch', () => { tvs.unwatch(); return true; });
+  h('tvSend', (id, type, args) => tvs.command(String(id), String(type), args));
   // Celular -> este computador -> TV: opcional, ligada em Conta online.
   // O computador não suspende enquanto toca na TV ou um celular assiste (cada um pede e solta o seu).
   const keepAwake = () => {
@@ -269,7 +384,7 @@ async function boot() {
     return r.json();
   });
   // Downloads offline
-  h('dlList', () => { if (tg.loggedIn || drive.status().connected) downloads.resume(); return downloads.list(); }); // retoma o que ficou pela metade
+  h('dlList', (offline) => { if (!offline) downloads.resume((e) => (isDriveId(e.cid) ? drive.status().connected : tg.loggedIn)); return downloads.list(); }); // retoma o que ficou pela metade
   h('dlAdd', (items) => downloads.add((Array.isArray(items) ? items : []).slice(0, 2000)));
   h('dlRemove', (key) => downloads.remove(String(key)));
   h('dlRemoveAll', () => downloads.removeAll());

@@ -4,8 +4,11 @@ const fs = require('fs');
 const { isDriveId } = require('./drive');
 const { isLocalId } = require('./local');
 const { DLNA_FEATURES } = require('./cast');
+const { sameSecret, attemptGuard, hardenServer, remoteIp } = require('./guard');
 
 const OPEN_RANGE_CAP = 16 * 1024 * 1024;
+
+const inTime = (p, ms) => { let to; return Promise.race([p, new Promise((_, rej) => { to = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(to)); };
 
 // Fonte "arquivo no disco" com a mesma interface de Telegram/Drive (getMediaInfo + streamRange).
 function localSource({ file, size, mime }) {
@@ -27,6 +30,8 @@ function createMediaServer(tg, drive, downloads, pc) {
   // Transmissão para a TV: um segundo servidor, só enquanto se transmite, preso ao IP da rede local,
   // com token próprio e servindo apenas vídeo (o servidor principal continua só em 127.0.0.1).
   let lan = null; // { server, ip, port, token }
+  // Na rede: quem erra o endereço secreto várias vezes para de ser atendido (o servidor local só ouve este computador).
+  const guard = attemptGuard();
 
   // lanInfo: null no servidor local; { ip, port, token } no da rede.
   const handle = (lanInfo) => async (req, res) => {
@@ -34,9 +39,11 @@ function createMediaServer(tg, drive, downloads, pc) {
       // Anti DNS-rebinding: só aceita o Host esperado (local, ou o IP:porta da rede ao transmitir).
       const host = req.headers.host || '';
       if (lanInfo ? host !== `${lanInfo.ip}:${lanInfo.port}` : !/^(127\.0\.0\.1|localhost):\d+$/.test(host)) { res.writeHead(403); return res.end(); }
+      const from = lanInfo ? remoteIp(req) : '';
+      if (lanInfo && guard.blocked(from)) { res.writeHead(429, { Connection: 'close' }); return res.end(); }
       const u = new URL(req.url, 'http://127.0.0.1');
       const parts = u.pathname.split('/').filter(Boolean);
-      if (parts[0] !== (lanInfo ? lanInfo.token : token)) { res.writeHead(404); return res.end(); }
+      if (!sameSecret(parts[0], lanInfo ? lanInfo.token : token)) { if (lanInfo) guard.fail(from); res.writeHead(404); return res.end(); }
       const kind = parts[1];
       if (lanInfo && kind !== 'v') { res.writeHead(404); return res.end(); }
       if (lanInfo) {
@@ -68,12 +75,14 @@ function createMediaServer(tg, drive, downloads, pc) {
       }
       if (kind === 'v') return await serveVideo(tg, req, res, courseId, Number(parts[3]));
       if (kind === 'p' || kind === 'P') { // foto do Explorar: p = miniatura, P = tamanho grande
-        const buf = await tg.getPhotoBytes(courseId, Number(parts[3]), kind === 'P');
+        // Sem conexão responde logo (a guardada abre na hora): um pedido pendurado seguraria a fila da janela.
+        const buf = await inTime(tg.getPhotoBytes(courseId, Number(parts[3]), kind === 'P'), tg.loggedIn === false ? 300 : kind === 'P' ? 90000 : 20000);
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400' });
         return res.end(buf);
       }
       if (kind === 't' || kind === 'a' || kind === 'A') {
-        const file = kind === 't' ? await tg.getThumbPath(courseId, Number(parts[3])) : await tg.getAvatarPath(courseId, kind === 'A');
+        // Sem conexão o pedido não pode ficar pendurado: a janela só abre 6 por vez e o vídeo baixado ficaria na fila.
+        const file = await inTime(kind === 't' ? tg.getThumbPath(courseId, Number(parts[3])) : tg.getAvatarPath(courseId, kind === 'A'), tg.loggedIn === false ? 300 : 20000);
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
         return fs.createReadStream(file).pipe(res);
       }
@@ -151,7 +160,7 @@ function createMediaServer(tg, drive, downloads, pc) {
       this.stopLan();
       return new Promise((resolve, reject) => {
         const info = { ip, port: 0, token: crypto.randomBytes(16).toString('hex'), hits: 0 };
-        const srv = http.createServer(handle(info));
+        const srv = hardenServer(http.createServer(handle(info)), { maxConnections: 32 });
         srv.once('error', reject);
         srv.listen(0, ip, () => {
           info.port = srv.address().port;

@@ -4,9 +4,10 @@
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
     "notes": "Topo das telas sem vão e botão Voltar livre, quadrinhos em PDF com as cores certas, canais de vídeos abrem bem mais rápido na primeira vez e a sincronização tenta de novo sozinha.",
     "desktop": {
-        "version": "1.6.1",
-        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.6.1",
-        "notes": "O login do Telegram só é pedido quando a sessão acabou de verdade, e passo a passo para gerar a chave do TMDB em Conta online."
+        "version": "1.7.0",
+        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.0",
+        "notes": "Abas Vídeos e Leitura, leitor novo, abertura sem internet, Bibliotecas e Conta reorganizadas, controle da TV com o Lectern, entrada por QR code e atualização por dentro do app.",
+        "sha256": "a9a16c1db680fa7be670b1ea6a9e2cea0a6f048b755531a34d1670765df6160f"
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
     "sha256": "8a167506dd346e1fa42085ee759750d932005f2732a02ad0b566d453dd937de0"

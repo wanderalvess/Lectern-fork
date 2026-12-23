@@ -1712,3 +1712,585 @@ ok('downloads: baixa em pedaços, toca do disco com Range, retoma, remove e expl
   const sp = await d.space();
   assert.ok(sp.used === 0 && sp.dir === dir);
 });
+
+// ---- Desktop 1.7.0: abas Vídeos e Leitura, leitor e abrir sem internet
+const VL = require('../renderer/video-logic');
+const SL = require('../renderer/series-logic');
+const library = require('../src/library');
+const { ReadingService } = require('../src/reading');
+
+ok('vídeos: a palavra certa por tipo, e os textos existem nos três idiomas', () => {
+  assert.deepStrictEqual(['course', 'movie', 'series', 'anime', 'video', 'sports', undefined].map(VL.unitOf), ['', 'mov', 'ep', 'ep', 'vid', 'vid', '']);
+  for (const [lang, bad] of [['pt-BR', /\baulas?\b/i], ['es', /\bclases?\b/i], ['en', /\blessons?\b/i]]) {
+    for (const [k, v] of Object.entries(STRINGS[lang])) if (/\.(ep|mov|vid)$|^(v|sv|rd|off)\./.test(k)) assert.ok(!bad.test(JSON.stringify(v)), `${lang} ${k}`);
+  }
+  assert.strictEqual(translate('pt-BR', 'card.lessons.ep', { n: 1 }), '1 episódio');
+  assert.strictEqual(translate('pt-BR', 'card.lessons.mov', { n: 11000 }), '11000 filmes');
+});
+
+ok('filmes: versões do mesmo título num cartaz só, filtros, busca e escolha da versão', () => {
+  const L = (id, title, x = {}) => ({ id, title, duration: 100, size: 10, ...x });
+  const list = [L(1, 'Lua Nova (2010) Dublado 720p'), L(2, 'Lua Nova (2010) Legendado 1080p'), L(3, 'Lua Nova (1995) Dublado'), L(4, 'Vento Sul Dublado 1080p'), L(5, 'VENTO SUL (2003) Legendado 4K'), L(6, 'Ação & Reação (2020)')];
+  const g = VL.groupTitles(list);
+  assert.deepStrictEqual(g.map((e) => [e.name, e.year, e.vs.length]), [['Lua Nova', 2010, 2], ['Lua Nova', 1995, 1], ['VENTO SUL', 2003, 2], ['Ação & Reação', 2020, 1]], 'refilmagem fica separada; sem ano entra no único que existe');
+  assert.strictEqual(VL.pickVersion(g[0]).id, 1, 'dublado primeiro');
+  assert.strictEqual(VL.pickVersion(g[0], 'leg').id, 2);
+  const prog = { 2: { pos: 30, dur: 100, updated: 5 }, 6: { done: true, updated: 9 } };
+  assert.strictEqual(VL.titleProgress(g[0], prog).state, 'doing');
+  const f = (o, x) => VL.filterTitles(g, o, { prog, ...x }).map((e) => e.name + e.year);
+  assert.deepStrictEqual(f({ text: 'acao reac' }), ['Ação & Reação2020'], 'busca ignora acento');
+  assert.deepStrictEqual(f({ cat: 'cont' }), ['Lua Nova2010']);
+  assert.deepStrictEqual(f({ cat: 'done' }), ['Ação & Reação2020']);
+  assert.deepStrictEqual(f({ lang: 'leg' }).sort(), ['Lua Nova2010', 'VENTO SUL2003']);
+  assert.deepStrictEqual(f({ year: '2003', lang: 'dub' }), ['VENTO SUL2003'], 'versão sem ano herda o ano do título');
+  assert.deepStrictEqual(f({ sort: 'new' })[0], 'Ação & Reação2020');
+  // canal enorme: agrupa e filtra rápido, e cada vídeo aparece uma vez só
+  const big = Array.from({ length: 11000 }, (_, i) => L(i + 1, `Título ${i % 4000} (${1980 + (i % 40)}) ${i % 2 ? 'Dublado' : 'Legendado'}`));
+  const t0 = Date.now(), G = VL.groupTitles(big); VL.filterTitles(G, { lang: 'dub', text: 'titulo 12' }, {});
+  assert.strictEqual(G.reduce((n, e) => n + e.vs.length, 0), 11000);
+  assert.ok(Date.now() - t0 < 20000, 'lento: ' + (Date.now() - t0));
+  assert.deepStrictEqual(VL.windowOf(11000, 5000), [4980, 5100]);
+  assert.deepStrictEqual(VL.windowOf(11000, 10999), [10880, 11000]);
+  assert.deepStrictEqual(VL.windowOf(50, 10), [0, 50]);
+});
+
+ok('série: temporadas em ordem e o episódio certo para continuar', () => {
+  const E = (id, section, order = id) => ({ id, title: 'Ep ' + id, section, order });
+  const s = VL.seasonsOf([E(5, 'Temporada 10'), E(3, 'Temporada 2'), E(9, 'OVAs'), E(2, 'Season 1', 2), E(1, 'Temporada 1', 1), E(7, '')]);
+  assert.deepStrictEqual(s.map((x) => [x.num, x.name, x.items.map((l) => l.id).join()]), [[1, 'Season 1', '1,2'], [2, 'Temporada 2', '3'], [10, 'Temporada 10', '5'], [null, 'OVAs', '9'], [null, '', '7']]);
+  const at = (p) => { const r = VL.resumeTarget(s, p); return [r.l.id, r.mode]; };
+  assert.deepStrictEqual(at({}), [1, 'start']);
+  assert.deepStrictEqual(at({ 1: { done: true, updated: 1 }, 2: { pos: 9, updated: 2 } }), [2, 'resume']);
+  assert.deepStrictEqual(at({ 2: { done: true, updated: 5 }, 3: { done: true, updated: 4 } }), [5, 'next'], 'pula o que já foi visto');
+  assert.deepStrictEqual(at({ 7: { done: true, updated: 5 } }), [1, 'next'], 'no fim, volta para o que ficou faltando');
+  assert.deepStrictEqual(at(Object.fromEntries([1, 2, 3, 5, 9, 7].map((id) => [id, { done: true, updated: id }]))), [1, 'again']);
+  assert.strictEqual(VL.resumeTarget([], {}), null);
+  // sem internet só parte da temporada aparece: o número vem do título, não da posição
+  const N = (title) => { const l = { title }; return VL.episodeNumber(l, [{}, {}, l]); };
+  assert.deepStrictEqual(['Episódio 12', 'Serie S02E07 Dublado', 'Ep. 5 - Final', '08 - A volta', 'A volta', '1080p Final', 'Episodio 3: x'].map(N), [12, 7, 5, 8, 3, 3, 3]);
+});
+
+ok('leitura: agrupar por série dá o mesmo resultado no computador e no celular', async () => {
+  const M = await import('../mobile/src/ui/series.js');
+  const names = ['Dominó - Prodígios (2019) (Completa) (#05 ed).cbr', 'Batman #2.cbz', 'BATMAN #1.cbz', 'Batman nº 10.pdf', 'Saga_Vol. 2.cbz', 'Um Livro.epub', '[Scan] X (2001) 003.cbz', '', '#1.cbz'];
+  for (const n of names) assert.deepStrictEqual(SL.parseSeries(n), M.parseSeries(n), n);
+  const items = names.map((title) => ({ title }));
+  assert.deepStrictEqual(SL.groupSeries(items), M.groupSeries(items));
+  assert.strictEqual(SL.bookTitle('Um_Livro  Bom.epub'), 'Um Livro Bom');
+});
+
+const libFixture = () => {
+  const store = { data: require('../core/storage').createDefaultData({ kinds: { 10: { kind: 'series' }, 20: { kind: 'movie' }, 40: { kind: 'book' } } }), save() {}, getSecret() { return null; } };
+  const tg = new TelegramService({ store, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'lec-')) });
+  const V = (cid, id, title, x = {}) => ({ id, courseId: cid, title, caption: title, fileName: title + '.mp4', duration: 100, size: 5, date: id, ...x });
+  store.data.lessons['10'] = { items: [V('10', 1, 'Serie S01E01'), V('10', 2, 'Serie S01E02'), V('10', 3, 'Serie S02E01')], syncedAt: 1 };
+  store.data.lessons['20'] = { items: [V('20', 7, 'Filme A'), V('20', 8, 'Filme B')], syncedAt: 1 };
+  return { store, tg };
+};
+
+ok('sem internet: canais e vídeos baixados aparecem sem falar com o Telegram', () => {
+  const { store, tg } = libFixture();
+  const dl = [
+    { key: '10:2', cid: '10', id: 2, kind: 'video', title: 'Ep', course: 'Minha Série', st: 'done', size: 5 },
+    { key: '20:7', cid: '20', id: 7, kind: 'video', title: 'Filme A', course: 'Filmes', st: 'run', size: 5 },
+    { key: '30:4', cid: '30', id: 4, kind: 'video', title: 'Aula 4', course: 'Curso Sem Cache', st: 'done', size: 9 },
+    { key: '30:5', cid: '30', id: 5, kind: 'audio', title: 'Som', course: 'Curso Sem Cache', st: 'done', size: 9 },
+    { key: 'gd:x:f', cid: 'gd:x', id: 'f', kind: 'video', title: 'D', course: 'Drive', st: 'done', size: 9 },
+  ];
+  const cs = library.offlineCourses(dl, store, tg);
+  assert.deepStrictEqual(cs.map((c) => [c.id, c.title, c.kind, c.saved, c.index, c.hidden]), [['10', 'Minha Série', 'series', 1, true, false], ['30', 'Curso Sem Cache', 'course', 1, true, false]], 'só o que terminou de baixar; Drive tem lista própria');
+  const ep = library.offlineLessons(dl, store, tg, '10');
+  assert.strictEqual(ep.length, 1); assert.strictEqual(ep[0].id, 2); assert.strictEqual(ep[0].section, 'Temporada 1', 'mantém a temporada');
+  assert.deepStrictEqual(library.offlineLessons(dl, store, tg, '30').map((l) => [l.id, l.title]), [[4, 'Aula 4']], 'sem lista em cache usa o que o download guardou');
+  store.data.hidden['30'] = { on: true, at: 1 };
+  assert.strictEqual(library.offlineCourses(dl, store, tg).length, 1, 'canal escondido continua escondido');
+});
+
+ok('continuar assistindo e lendo: ordem, próximo episódio e o que foi dispensado', () => {
+  const { store, tg } = libFixture();
+  store.data.progress = { 10: { 1: { done: true, updated: 50 } }, 20: { 7: { pos: 10, dur: 100, updated: 90 }, 8: { done: true, updated: 95 } }, 99: { 1: { pos: 1, updated: 99 } } };
+  const c = library.continueList(store, tg);
+  assert.deepStrictEqual(c.map((x) => [x.courseId, x.lessonId, x.kind, x.pos]), [['20', 7, 'movie', 10], ['10', 2, 'series', 0]], 'filme visto não volta; série vai para o próximo; canal sem lista fica fora');
+  store.data.dismissed = { 10: 60 };
+  assert.deepStrictEqual(library.continueList(store, tg).map((x) => x.courseId), ['20']);
+  store.data.comics = { 40: { 1: { page: 3, t: 'Livro', pos: 0.4, at: 5 }, 2: { page: 1, at: 9 } }, 50: { 8: { page: 0, t: 'HQ', at: 7 } } };
+  assert.deepStrictEqual(library.recentReads(store).map((r) => [r.courseId, r.id, r.title, r.page, r.format]), [['50', '8', 'HQ', 0, undefined], ['40', '1', 'Livro', 3, 'epub']]);
+  store.data.favorites = { 'm:gd:x:7': { on: true, t: 'Drive', at: 1 }, 'm:40:1': { on: true, t: 'Livro', at: 2 }, 'm:40:2': { on: false, t: 'Não', at: 3 }, 'c:40': { on: true, at: 4 } };
+  assert.deepStrictEqual(library.favoriteReads(store).map((r) => [r.courseId, r.id]), [['40', '1'], ['gd:x', '7']]);
+});
+
+ok('leitura no computador: CBZ grande abre por trechos, o resto fica guardado e reabre sem internet', async () => {
+  const JSZip = require('jszip');
+  const zip = new JSZip();
+  const pages = ['10.jpg', '2.jpg', '1.jpg'].map((n) => [n, crypto.randomBytes(900 * 1024)]);
+  zip.file('leia.txt', 'x'); for (const [n, b] of pages) zip.file(n, b);
+  const big = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  const small = await new JSZip().file('a.png', Buffer.from('PNG!')).generateAsync({ type: 'nodebuffer' });
+  const calls = { range: 0, bytes: 0, full: 0 };
+  const files = { 1: big, 2: small, 3: small };
+  const tg = {
+    loggedIn: true,
+    async getComicRange(c, id, off, len) { calls.range++; calls.bytes += len; return new Uint8Array(files[id].subarray(off, off + len)); },
+    async getComicFile(c, id, fmt, pct) { assert.strictEqual(fmt, 'raw'); calls.full++; if (pct) pct(1, 2); await new Promise((r) => setTimeout(r, 5)); return files[id]; },
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lec-read-'));
+  const events = [];
+  const mk = (o) => new ReadingService({ tg, drive: null, dir, send: (e) => events.push(e), ...o });
+  let R = mk();
+  const item = (id, format = 'cbz') => ({ id, title: 'Edição ' + id, fileName: id + '.cbz', format, size: files[id].length, date: id });
+  const a = await R.open('77', item(1), 'Canal');
+  assert.deepStrictEqual([a.mode, a.names], ['pages', ['1.jpg', '2.jpg', '10.jpg']]);
+  const p = await R.page('77', 1, 2);
+  assert.ok(Buffer.from(p.bytes).equals(pages[0][1]), 'página certa, na ordem natural');
+  assert.ok(calls.full === 0 && calls.bytes < big.length, 'não baixou o arquivo inteiro');
+  // pequeno: baixa uma vez só, mesmo pedido duas vezes ao mesmo tempo (leitor e capa)
+  const [x, y] = await Promise.all([R.open('77', item(2, 'cbr'), 'Canal'), R.coverSource('77', item(2, 'cbr'), 'Canal')]);
+  assert.strictEqual(calls.full, 1); assert.strictEqual(x.format, 'cbz', '.cbr que é ZIP abre como CBZ'); assert.ok(y.bytes.equals(small));
+  assert.ok(events.some((e) => e.type === 'comic-progress' && e.pct === 50));
+  // outra abertura do app, sem internet
+  tg.loggedIn = false; R = mk();
+  assert.ok((await R.open('77', item(2, 'cbr'), 'Canal')).bytes.equals(small));
+  await assert.rejects(R.open('77', item(3), 'Canal'), /OFFLINE/);
+  assert.deepStrictEqual(R.offlineItems('77').map((i) => [i.id, i.format]), [[2, 'cbr']]);
+  assert.deepStrictEqual(R.offlineCourses({ data: { kinds: { 77: { kind: 'book' } } } }).map((c) => [c.id, c.title, c.kind, c.reading]), [['77', 'Canal', 'comic', 'book']]);
+  // capas: só JPEG pequeno; limpar apaga tudo
+  await assert.rejects(R.setCover('77', 2, Buffer.from('<svg>')), /BAD_COVER/);
+  await R.setCover('77', 2, Buffer.from([0xff, 0xd8, 1, 2]));
+  assert.match(await R.cover('77', 2), /^data:image\/jpeg;base64,/);
+  assert.strictEqual(await R.cover('77', 3), null);
+  assert.strictEqual((await R.clear()).used, 0);
+  assert.strictEqual(await R.cover('77', 2), null);
+  // limite: as mais antigas saem primeiro
+  tg.loggedIn = true; R = mk({ limit: small.length * 2 });
+  await R.open('77', item(2), 'C'); await new Promise((r) => setTimeout(r, 5)); await R.open('77', item(3), 'C'); files[4] = small; await new Promise((r) => setTimeout(r, 5)); await R.open('77', item(4), 'C');
+  assert.deepStrictEqual(R.offlineItems('77').map((i) => i.id), [4, 3]);
+});
+
+ok('sem internet: download do Telegram espera em vez de falhar, e a miniatura não trava a fila', async () => {
+  const { Downloads } = require('../src/downloads');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lec-off-')), indexFile = path.join(dir, 'i.json');
+  fs.writeFileSync(indexFile, JSON.stringify({ '5:1': { cid: '5', id: 1, title: 'A', st: 'paused', at: 1, size: 9, got: 0 } }));
+  const d = new Downloads({ tg: {}, drive: {}, dir, indexFile, send() {} });
+  d.resume(() => false);
+  assert.strictEqual(d.get('5', 1).st, 'paused');
+  const never = { loggedIn: false, getThumbPath: () => new Promise(() => {}), getAvatarPath: () => new Promise(() => {}) };
+  const m = createMediaServer(never, null, null, null); const base = await m.start();
+  try { const t0 = Date.now(); const r = await fetch(`${base}/t/5/1`); assert.strictEqual(r.status, 404); assert.ok(Date.now() - t0 < 19000, 'esperou o prazo de quem está conectado'); } finally { m.stop(); }
+});
+
+ok('bibliotecas no computador: mesma sugestão de tipo do celular, filtros, contagens e "Montar sua biblioteca"', async () => {
+  const K = require('../renderer/kind-logic');
+  const m = await import('../mobile/src/ui/suggest-kind.js');
+  const rules = (f) => { const x = fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); return x.slice(x.indexOf('const RULES'), x.indexOf('];', x.indexOf('const RULES'))).replace(/^\s+/gm, '').replace(/\r/g, ''); };
+  assert.strictEqual(rules('renderer/kind-logic.js'), rules('mobile/src/ui/suggest-kind.js'), 'regras iguais nos dois apps');
+  for (const c of [{ title: 'Séries HD' }, { title: 'Formação X', hasIndex: true }, { title: 'g1 Notícias' }, { title: 'Filmes', hidden: true }, { title: 'Qualquer' }]) for (const cur of ['none', 'movie']) assert.strictEqual(K.suggestKind(c, cur), m.suggestKind(c, cur));
+  assert.deepStrictEqual(K.KIND_GROUP, m.KIND_GROUP);
+  const c = (id, x = {}) => ({ id, title: 'Canal ' + id, kind: null, index: false, count: null, hasIndex: false, library: false, hidden: false, ...x });
+  const list = [c('1', { kind: 'course', index: true, hasIndex: true, count: 9 }), c('2', { kind: 'movie', library: true, index: true, count: 0 }), c('3', { kind: 'comic', reading: 'book' }), c('4', { kind: 'news' }), c('5', { title: 'Fotos da Praia' }), c('6', { hidden: true, kind: 'comic' }), c('7', { index: null })];
+  assert.deepStrictEqual(list.map(K.selKind), ['course', 'movie', 'book', 'news', 'none', 'comic', 'none']);
+  assert.deepStrictEqual(list.map(K.statusOf), ['shown', 'noVideos', 'shown', 'shown', 'none', 'hidden', 'checking']);
+  assert.deepStrictEqual(K.kindFilters(list), [['all', 7], ['course', 1], ['movie', 1], ['book', 1], ['news', 1], ['none', 2], ['hidden', 1]]);
+  assert.ok(K.kindFilters(list, 'jobs').some(([k, n]) => k === 'jobs' && n === 0), 'o filtro em uso não some');
+  const ids = (o) => K.filterChannels(list, o).map((x) => x.id);
+  assert.deepStrictEqual(ids({ filter: 'hidden' }), ['6']);
+  assert.deepStrictEqual(ids({ filter: 'none' }), ['5', '7']);
+  assert.deepStrictEqual(ids({ query: ' PRAIA' }), ['5']);
+  assert.deepStrictEqual(ids({ filter: 'news', keep: new Set(['1']) }), ['1', '4']);
+  assert.ok(!K.kindOptions(list[1]).includes('course') && K.kindOptions(list[0]).includes('course'));
+  // escolher um tipo e reler o canal dá sempre o mesmo tipo
+  for (const x of [list[0], list[4]]) for (const k of K.kindOptions(x)) assert.strictEqual(K.selKind(K.applyKind(x, k)), k, k);
+  const p = K.planSetup(list, { 4: 'none' });
+  assert.deepStrictEqual(p.sum, { video: 2, reading: 1, explore: 1, none: 2 });
+  assert.deepStrictEqual(p.changes, [['4', 'none'], ['5', 'photos']], 'só grava o que muda, e nunca mexe nos ocultos');
+});
+
+ok('explorar no computador: lista guardada aparece na hora, atualiza sem apagar, e funciona sem internet', async () => {
+  const X = require('../renderer/explore-logic');
+  const chs = [{ id: 'a', title: 'A', kind: 'news' }, { id: 'b', title: 'B', kind: 'news' }];
+  const it = (cid, id, date, x = {}) => ({ courseId: cid, id, date, title: 'n' + id, ...x });
+  let disk = null; const pages = { a: [it('a', 2, 20), it('a', 1, 10)], b: [it('b', 1, 15)] };
+  const page = async (id, off) => { if (pages[id] instanceof Error) throw pages[id]; return off ? { items: [it(id, 0, 1)], nextOffset: 0, done: true } : { items: pages[id], nextOffset: 1, done: false }; };
+  const o = { chs, page, load: async () => disk, save: async (d) => { disk = JSON.parse(JSON.stringify(d)); } };
+  let L = X.newList();
+  await X.loadPaged(L, o);
+  assert.deepStrictEqual(X.mergeFeed(L.items, ['a', 'b']).map(X.keyOf), ['a:2', 'b:1', 'a:1']);
+  // outra abertura: mostra o guardado antes de buscar; recente demais não busca de novo
+  let calls = 0; const seen = []; L = X.newList();
+  await X.loadPaged(L, { ...o, page: async (...z) => { calls++; return page(...z); }, onChange: () => seen.push(L.items.length) });
+  assert.deepStrictEqual([calls, seen[0]], [0, 3]);
+  // atualizar: canal que falhou mantém o que tinha; o outro troca
+  pages.a = new Error('rede'); pages.b = [it('b', 5, 50)];
+  await X.loadPaged(L, { ...o, force: true });
+  assert.deepStrictEqual(X.mergeFeed(L.items, ['a', 'b']).map(X.keyOf), ['b:5', 'a:2', 'a:1']);
+  assert.strictEqual(L.error, '');
+  pages.b = new Error('rede');
+  await X.loadPaged(L, { ...o, force: true });
+  assert.deepStrictEqual([L.error, L.items.length], ['rede', 3]);
+  // mais antigas
+  pages.a = []; pages.b = [];
+  await X.loadPaged(L, { ...o, more: true });
+  assert.ok(L.done.a && L.done.b && L.items.length === 5);
+  // sem internet nada é pedido, e a lista guardada continua
+  L = X.newList();
+  await X.loadPaged(L, { ...o, offline: true, page: async () => assert.fail('pediu à rede') });
+  assert.strictEqual(L.items.length, 5);
+  // canal tirado do Explorar some da lista
+  L = X.newList(); pages.b = [it('b', 5, 50)];
+  await X.loadPaged(L, { ...o, chs: [chs[1]] });
+  assert.ok(L.items.every((n) => n.courseId === 'b'));
+  // o que passa do limite volta a ter "Ver mais"
+  const pk = X.packList({ key: 'a', at: 1, cur: { a: 0 }, done: { a: true }, items: [it('a', 1, 1), it('a', 3, 3), it('a', 2, 2)] }, [chs[0]], 2);
+  assert.deepStrictEqual([pk.items.map((n) => n.id), pk.cur.a, pk.done.a], [[3, 2], 2, false]);
+  // álbum: uma notícia só; nas fotos aparecem todas
+  const alb = [it('a', 1, 9, { group: 'g', title: 'T' }), it('a', 2, 9, { group: 'g', title: '' })];
+  assert.deepStrictEqual(X.mergeFeed(alb, ['a']).map((n) => n.title), ['T']);
+  assert.strictEqual(X.mergeFeed(alb, ['a'], false).length, 2);
+});
+
+ok('explorar no computador: novas, lidas, zoom das fotos e nome da imagem salva', () => {
+  const X = require('../renderer/explore-logic'), { photoFileName } = require('../src/feeds');
+  const n = { courseId: 'a', id: 1, date: 100 };
+  assert.ok(!X.isNew(n, 0, new Set()), 'primeira visita: nada marcado');
+  assert.ok(X.isNew(n, 50, new Set()) && !X.isNew(n, 100, new Set()) && !X.isNew(n, 50, new Set(['a:1'])));
+  assert.deepStrictEqual([...X.parseRead('{quebrado')], []);
+  let r = new Set(); for (let i = 0; i < X.READ_MAX + 5; i++) r = X.addRead(r, 'k' + i);
+  assert.ok(r.size === X.READ_MAX && !r.has('k0') && r.has('k' + (X.READ_MAX + 4)));
+  const box = { w: 1000, h: 600 }, img = { w: 800, h: 600 };
+  const z = X.zoomAt(X.FIT, 2, 200, 100, box, img);
+  assert.deepStrictEqual(z, { s: 2, x: -200, y: -100 }, 'o ponto sob o mouse fica parado');
+  assert.deepStrictEqual(X.clampPan({ s: 2, x: 9999, y: -9999 }, box, img), { s: 2, x: 300, y: -300 }, 'não arrasta para fora');
+  assert.deepStrictEqual(X.zoomAt(z, 0.1, 0, 0, box, img), X.FIT);
+  assert.strictEqual(X.zoomAt(X.FIT, 99, 0, 0, box, img).s, X.ZOOM_MAX);
+  const jpg = Buffer.from([0xff, 0xd8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.strictEqual(photoFileName('', png, 12), 'lectern-12.png');
+  const name = photoFileName('../../a<b>:|?*\nresto', jpg, 1);
+  assert.ok(/\.jpg$/.test(name) && !/[\\/:*?"<>|\n]/.test(name) && !name.includes('resto'), name);
+  assert.strictEqual(X.imageExt(Buffer.from('<svg xmlns="x">')), '');
+});
+
+ok('explorar no computador: listas e fotos em disco, limite de espaço, limpeza e canais sem internet', async () => {
+  const { FeedStore } = require('../src/feeds');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lec-feed-')), thumbs = path.join(dir, 't'); fs.mkdirSync(thumbs);
+  let limit = 100; const F = new FeedStore({ dir: path.join(dir, 'f'), thumbs, limitMb: () => limit });
+  assert.strictEqual(F.load('feed'), null);
+  assert.throws(() => F.load('../data'), /BAD_LIST/);
+  await assert.rejects(F.save('../data', { items: [] }), /BAD_LIST/);
+  assert.strictEqual(await F.save('feed', { nada: 1 }), false);
+  const channels = [{ id: '1', title: 'Jornal', kind: 'news' }, { id: '2', title: 'Oculto', kind: 'news' }, { id: '3', title: 'Virou filme', kind: 'news' }];
+  await Promise.all([F.save('feed', { items: [{ id: 1 }], channels }), F.save('feed', { items: [{ id: 1 }], channels })]);
+  const off = F.offlineCourses({ data: { kinds: { 1: { kind: 'news' }, 2: { kind: 'news' }, 3: { kind: 'movie' } }, hidden: { 2: { on: true } } } });
+  assert.deepStrictEqual(off.map((c) => [c.id, c.title, c.kind, c.offline]), [['1', 'Jornal', 'news', true]]);
+  // fotos: conta e corta só as do Explorar, das mais antigas para as mais novas
+  const file = (n, mb, t) => { const p = path.join(thumbs, n); fs.writeFileSync(p, ''); fs.truncateSync(p, mb * 1048576); fs.utimesSync(p, t, t); };
+  file('phM_velha', 60, 1000); file('phL_nova', 60, 2000); file('capa_de_video', 60, 500);
+  assert.deepStrictEqual([(await F.space()).photoCount, (await F.space()).items], [2, 1]);
+  await F.trim();
+  assert.deepStrictEqual(fs.readdirSync(thumbs).sort(), ['capa_de_video', 'phL_nova']);
+  limit = 7; assert.strictEqual(F.limitMb(), 300, 'limite estranho volta ao padrão');
+  const s = await F.clear();
+  assert.deepStrictEqual([s.photos, s.lists, fs.readdirSync(thumbs)], [0, 0, ['capa_de_video']]);
+});
+
+ok('dias seguidos de uso: conta assistir e ler, e hoje ainda sem uso não zera', () => {
+  const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'lec-days-')), null);
+  const now = new Date(2026, 2, 10, 9), at = (d) => new Date(2026, 2, d, 23, 30).getTime();
+  assert.strictEqual(s.getStreak(now).n, 0);
+  s.data.progress = { c: { 1: { updated: at(9) }, 2: { updated: at(7) } } }; s.data.comics = { c: { 1: { at: at(8) } } };
+  assert.strictEqual(s.getStreak(now).n, 3);
+  s.data.days = ['2026-03-10'];
+  assert.strictEqual(s.getStreak(now).n, 4);
+  assert.strictEqual(s.getStreak(new Date(2026, 2, 12, 9)).n, 0, 'pulou um dia');
+  const f = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'lec-days-')), null);
+  f.touchDay(); f.touchDay();
+  assert.deepStrictEqual([f.data.days.length, f.getStreak().n], [1, 1]);
+});
+
+ok('aparelhos do Telegram: encerra só outra sessão que exista, nunca a deste computador', async () => {
+  const tg = Object.create(TelegramService.prototype), ended = [];
+  tg.listSessions = async () => [{ hash: '0', current: true }, { hash: '55', current: true }, { hash: '-77', current: false }, { hash: '0', current: false }];
+  tg.endSession = async (h) => { ended.push(h); return true; };
+  await assert.rejects(tg.endOtherSession('55'), /SESSION_CURRENT/);
+  await assert.rejects(tg.endOtherSession('0'), /SESSION_CURRENT/);
+  await assert.rejects(tg.endOtherSession('9'), /SESSION_GONE/);
+  await tg.endOtherSession('-77');
+  assert.deepStrictEqual(ended, ['-77']);
+});
+
+ok('página do desktop: todo script e estilo do index.html existe, e a página não aceita conexão externa', () => {
+  const dir = path.join(__dirname, '..', 'renderer'), html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  for (const m of html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css))"/g)) assert.ok(fs.existsSync(path.join(dir, m[1])), m[1]);
+  assert.match(html, /connect-src 'none'/);
+  const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  assert.strictEqual(scripts[scripts.length - 1], 'start.js', 'o app só começa com todas as telas carregadas');
+  // PDF lento: o redesenho não pode cancelar o primeiro desenho (a página ficava em "Abrindo…" para sempre)
+  assert.match(fs.readFileSync(path.join(dir, 'comics.js'), 'utf8'), /if \(R\.first\) repaintSoon\(\); else paintPdf/);
+  // chave citada no código precisa existir nas traduções
+  for (const f of ['app', 'videos', 'reading', 'comics', 'offline', 'library', 'account', 'explore', 'photo-view', 'dialog', 'tv', 'login-qr', 'update']) for (const m of fs.readFileSync(path.join(dir, f + '.js'), 'utf8').matchAll(/\btk?\('([\w-]+\.[\w.-]*\w)'\s*[,)]/g)) assert.ok(m[1] in STRINGS.en, f + ': ' + m[1]);
+});
+
+ok('segurança: freio de tentativas, endereço de TV só da rede local e chaves perigosas da conta', () => {
+  const { attemptGuard, sameSecret } = require('../src/guard');
+  let now = 0;
+  const g = attemptGuard({ max: 3, windowMs: 1000, blockMs: 5000, now: () => now });
+  g.fail('a'); g.fail('a');
+  assert.ok(!g.blocked('a'));
+  g.fail('a');
+  assert.ok(g.blocked('a') && !g.blocked('b'), 'só quem errou fica de fora');
+  now = 6000;
+  assert.ok(!g.blocked('a'), 'o bloqueio acaba');
+  assert.ok(sameSecret('abc', 'abc') && !sameSecret('abc', 'abd') && !sameSecret('abc', 'abcd') && !sameSecret(undefined, 'x'));
+  const { lanDevice } = require('../src/cast');
+  assert.ok(lanDevice('http://192.168.0.20:8080/desc.xml', '192.168.0.5'));
+  assert.ok(!lanDevice('http://example.com/desc.xml', '192.168.0.5'), 'site de fora');
+  assert.ok(!lanDevice('http://127.0.0.1:9000/x', '192.168.0.5'), 'serviço deste computador');
+  assert.ok(lanDevice('http://127.0.0.1:9000/x', '127.0.0.1'));
+  const { mergeState } = require('../core/sync');
+  const out = mergeState({}, JSON.parse('{"progress":{"__proto__":{"sujo":{"updated":9}},"c":{"1":{"updated":2}}},"notes":{"constructor":{"a":"b"}}}'), 5, 1);
+  assert.strictEqual(({}).sujo, undefined);
+  assert.deepStrictEqual(out.progress, { c: { 1: { updated: 2 } } });
+  assert.deepStrictEqual(out.notes, {});
+});
+
+// ---- controle da TV com o Lectern, QR code, atalhos e atualização por dentro do app
+const remoteDocs = () => {
+  const docs = {}, log = [];
+  const sync = {
+    signedIn: true,
+    remoteList: async () => { log.push('list'); return Object.keys(docs).filter((k) => k.startsWith('tv/')).map((k) => ({ ...docs[k], id: k.slice(3) })); },
+    remoteGet: async (k, id) => { log.push('get'); return docs[k + '/' + id] || null; },
+    remotePut: async (k, id, d) => { log.push('put ' + k); docs[k + '/' + id] = JSON.parse(JSON.stringify(d)); return true; },
+  };
+  return { docs, log, sync };
+};
+const TV_A = 'A'.repeat(22);
+
+ok('controle da TV: lista só as TVs ligadas da conta, sem aceitar dado estranho, e manda os comandos do núcleo', async () => {
+  const { TvClient } = require('../src/tv-client');
+  const { docs, log, sync } = remoteDocs();
+  let now = 1.8e12; const evs = [];
+  const c = new TvClient({ sync, now: () => now, send: (e) => evs.push(e) });
+  try {
+    docs['tv/' + TV_A] = { name: '<img src=x onerror=1>', beat: 1, at: now, state: { st: 'playing', c: '1', l: '2', title: 'Aula', pos: 'texto', dur: 600, extra: { a: 1 } }, ack: 4 };
+    docs['tv/' + 'B'.repeat(22)] = { name: 'Desligada', beat: 1, at: now, off: true, state: { st: 'idle' } };
+    docs['tv/' + 'C'.repeat(22)] = { name: 'Atendida por um PC', beat: 1, at: now, via: 'x', state: { st: 'idle' } };
+    docs['tv/../../outro'] = { name: 'id estranho', beat: 1, at: now, state: { st: 'idle' } };
+    await c.open();
+    const list = c.view().tvs;
+    assert.deepStrictEqual(list.map((x) => x.id), [TV_A], 'nem desligada, nem a de um computador, nem id inválido');
+    assert.strictEqual(typeof list[0].state.pos, 'number', 'posição inválida vira número');
+    assert.ok(!('extra' in list[0].state));
+    assert.ok(docs['wake/'], 'avisa a TV que há alguém olhando');
+    await c.command(TV_A, 'seek', { by: 10 }); await c.command(TV_A, 'pause');
+    const cmds = docs['cmd/' + TV_A].cmds;
+    assert.deepStrictEqual(cmds.map((x) => x.t), ['seek', 'pause'], 'toques seguidos vão todos, na ordem');
+    assert.ok(cmds[0].n > 4 && cmds[1].n > cmds[0].n);
+    await assert.rejects(() => c.command(TV_A, 'apagar'), /BAD_COMMAND/);
+    await assert.rejects(() => c.command('Z'.repeat(22), 'pause'), /TV_GONE/);
+    // cota e rede viram aviso; a lista continua
+    sync.remoteList = async () => { throw new Error('QUOTA'); };
+    await c.open(); assert.deepStrictEqual([evs[evs.length - 1].err, evs[evs.length - 1].tvs.length], ['QUOTA', 1]);
+    c.close();
+    const n = log.length; await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(log.length, n, 'fechado: não lê mais nada');
+    // sem conta: nenhuma leitura
+    sync.signedIn = false; await c.open();
+    assert.deepStrictEqual([c.view().signedIn, c.view().tvs.length, log.length], [false, 0, n]);
+  } finally { c.reset(); }
+});
+
+ok('controle da TV: tocar é reenviado uma vez, avisa quando a TV não tem o canal ou não responde', async () => {
+  const { TvClient } = require('../src/tv-client');
+  const { docs, sync } = remoteDocs();
+  let now = 1.8e12, beat = 1;
+  const c = new TvClient({ sync, now: () => now });
+  const pub = (state, ack) => { docs['tv/' + TV_A] = { name: 'TV', beat: ++beat, at: now, state, ack }; };
+  const step = async (ms) => { now += ms; await c._look(); };
+  const sent = () => docs['cmd/' + TV_A].cmds;
+  try {
+    pub({ st: 'idle' }, 0); await c.open();
+    await c.command(TV_A, 'play', { c: '1', l: '2', pos: 30 }); await c.watch(TV_A);
+    assert.strictEqual(c.view().pending, TV_A);
+    pub({ st: 'idle' }, sent()[0].n); await step(1500); await step(4000);
+    assert.strictEqual(sent().filter((x) => x.t === 'play').length, 2, 'a TV leu e não tocou: manda de novo');
+    pub({ st: 'playing', c: '1', l: '2', title: 'T', pos: 30, dur: 100 }, sent()[1].n); await step(1500);
+    assert.deepStrictEqual([c.view().pending, c.view().problem, c.view().tvs[0].state.st], ['', null, 'playing']);
+    // outro canal, que a TV não tem: para depois da segunda vez
+    pub({ st: 'idle' }, sent()[1].n); await step(1500);
+    await c.command(TV_A, 'play', { c: '9', l: '9' });
+    for (let i = 0; i < 6; i++) { pub({ st: 'idle' }, sent()[sent().length - 1].n); await step(4000); }
+    assert.deepStrictEqual(c.view().problem, { id: TV_A, code: 'NO_CHANNEL' });
+    // TV que parou de responder
+    await c.command(TV_A, 'play', { c: '1', l: '3' });
+    for (let i = 0; i < 12; i++) await step(5000);
+    assert.strictEqual(c.view().problem.code, 'NO_ANSWER');
+    for (let i = 0; i < 40; i++) await step(30000);
+    assert.strictEqual(c.view().tvs[0].gone, true, 'continua na tela, como desligada');
+  } finally { c.reset(); }
+});
+
+ok('controle da TV: posição na tela, toque na hora, vídeos que a TV não abre e vídeo anterior', () => {
+  const L = require('../renderer/tv-logic'), core = require('../core/tv-remote');
+  for (const s of [{ st: 'playing', pos: 10, dur: 60, rate: 2 }, { st: 'paused', pos: 10, dur: 60 }, { st: 'playing', pos: 55, dur: 60 }, { st: 'idle' }, { st: 'loading', pos: 3, dur: 60 }]) {
+    const full = core.cleanState({ c: '1', l: '2', ...s });
+    assert.strictEqual(L.estimatePos(full, 1000, 13000), core.estimatePos(full, 1000, 13000), 'igual ao núcleo: ' + s.st);
+  }
+  const tv = { beat: 5, seenAt: 0, state: { st: 'playing', pos: 10, dur: 100 } }, opt = { st: 'paused', pos: 12, beat: 5, until: 5000 };
+  assert.deepStrictEqual(L.viewOf(tv, opt, false, 1000), { st: 'paused', live: true, keep: true, pos: 12, dur: 100, playing: false });
+  assert.strictEqual(L.viewOf({ ...tv, beat: 6 }, opt, false, 1000).st, 'playing', 'a TV respondeu: vale o que ela diz');
+  assert.strictEqual(L.viewOf(tv, opt, false, 6000).st, 'playing', 'sem resposta: volta ao último estado');
+  assert.strictEqual(L.viewOf({ ...tv, gone: true }, null, false, 0).live, false);
+  assert.deepStrictEqual([{ source: 'drive' }, { source: 'pc' }, { id: 1 }, null].map(L.whyNot), ['drive', 'pc', '', 'none']);
+  const ls = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  assert.deepStrictEqual([L.before(ls, '3').id, L.before(ls, 1), L.before(ls, 9), L.before([], 1)], [2, null, null, null]);
+});
+
+ok('entrar por QR: mesmo código do celular, renova sozinho, para ao sair e nunca guarda nem registra o token', async () => {
+  const Qr = require('../renderer/qr');
+  const phone = await import('../mobile/src/ui/qr.js');
+  for (const x of ['tg://login?token=' + 'aZ09-_'.repeat(8), 'x', 'á'.repeat(40)]) assert.deepStrictEqual(Qr.qrEncode(x), phone.qrEncode(x));
+  assert.match(Qr.loginQr('abc-_9'.repeat(8)), /^<svg /);
+  for (const bad of ['', null, 'a<b', 'a"b', 'a&b']) assert.strictEqual(Qr.loginQr(bad), '');
+
+  const kept = [], events = [], printed = [];
+  const store = { data: { settings: {} }, getSecret: (k) => ({ apiId: '1', apiHash: 'h' })[k] || null, setSecret: (k, v) => kept.push([k, v]), delSecret() {}, save() {} };
+  const s = new TelegramService({ store, dataDir: path.join(tmp, 'qr') });
+  s.on('event', (e) => events.push(e));
+  let n = 0, handler = null, state = 'wait'; const EXPIRES = () => Math.floor(Date.now() / 1000) + 30;
+  const client = {
+    connected: true, setLogLevel() {}, connect: async () => {}, addEventHandler: (f) => { handler = f; }, removeEventHandler: () => { handler = null; },
+    session: { save: () => 'SESSAO' },
+    invoke: async () => { if (state === 'ok') return { className: 'auth.LoginTokenSuccess' }; if (state === 'pw') throw Object.assign(new Error('x'), { errorMessage: 'SESSION_PASSWORD_NEEDED' }); if (state === 'net') throw new Error('Not connected'); n++; return { className: 'auth.LoginToken', token: Buffer.from('SEGREDO' + n), expires: EXPIRES() }; },
+    signInWithPassword: async (_c, o) => { const p = await o.password('dica'); if (p !== 'certa') { await o.onError(Object.assign(new Error('x'), { errorMessage: 'PASSWORD_HASH_INVALID' })); await o.password('dica'); } },
+  };
+  s.client = client;
+  const until = async (fn) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > 3000) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 5)); } };
+  const qrs = () => events.filter((e) => e.type === 'login-qr');
+  const real = {}; for (const k of ['log', 'warn', 'error', 'info']) { real[k] = console[k]; console[k] = (...a) => { printed.push(a.join(' ')); real[k](...a); }; }
+  try {
+    // com a tela do telefone ainda ligando, o QR espera a vez; quem desiste antes não gera código
+    let open; s._phoneReady = new Promise((r) => { open = r; });
+    const early = s.qrLogin(); s.qrLoginStop(); open();
+    assert.strictEqual(await early, false); assert.strictEqual(n, 0, 'desistiu antes: nenhum código');
+    s._phoneReady = null;
+    const run1 = s.qrLogin(); await until(() => qrs().length === 1);
+    assert.ok(qrs()[0].ttl >= 5000 && qrs()[0].ttl <= 30000);
+    handler({ className: 'UpdateLoginToken' }); await until(() => qrs().length === 2); // o Telegram avisa: pede outro código
+    assert.notStrictEqual(qrs()[0].token, qrs()[1].token, 'código novo');
+    s.qrLoginStop(); assert.strictEqual(await run1, false);
+    const before = n; await new Promise((r) => setTimeout(r, 40));
+    assert.deepStrictEqual([n, handler, kept.length], [before, null, 0], 'parou de verdade');
+    // sem internet: erro para a tela
+    state = 'net'; assert.strictEqual(await s.qrLogin(), false);
+    assert.deepStrictEqual([events[events.length - 1].type, events[events.length - 1].message], ['login-qr-error', 'Not connected']);
+    // conta com senha: pede, aceita corrigir e entra
+    state = 'pw'; const run2 = s.qrLogin();
+    const asks = () => events.filter((e) => e.type === 'login-ask' && e.kind === 'password').length, base = asks();
+    await until(() => asks() > base); s._pendingAsk.get('password')('errada');
+    await until(() => asks() > base + 1); assert.ok(events.some((e) => e.type === 'login-error' && /PASSWORD_HASH_INVALID/.test(e.message)));
+    s._pendingAsk.get('password')('certa'); assert.strictEqual(await run2, true);
+    assert.strictEqual(events[events.length - 1].type, 'login-done');
+    assert.deepStrictEqual(kept, [['session', 'SESSAO']], 'só a sessão é guardada');
+  } finally { for (const k of Object.keys(real)) console[k] = real[k]; }
+  const secret = qrs().map((e) => e.token);
+  assert.ok(!printed.some((l) => secret.some((x) => l.includes(x))), 'o código não vai para o registro');
+  // a tela: nada de guardar, registrar ou mandar o código para fora
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'login-qr.js'), 'utf8');
+  assert.doesNotMatch(src, /localStorage|sessionStorage|console\.|api\.(sync|setSettings|tvSend)/);
+});
+
+ok('atalhos: a lista do painel é a mesma que o código usa, sem tecla repetida nem ação sem dono', () => {
+  const K = require('../renderer/keys-logic');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
+  const press = (key, o = {}) => ({ key, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o });
+  for (const [ctx, rows] of Object.entries(K.KEYS)) {
+    const seen = new Set();
+    for (const r of rows) {
+      for (const lang of Object.keys(STRINGS)) { assert.ok(STRINGS[lang][r.label], lang + ' ' + r.label); if (r.mouse) assert.ok(STRINGS[lang][r.mouse]); assert.ok(STRINGS[lang]['k.in.' + ctx]); }
+      for (const [k, act] of Object.entries({ ...r.keys, ...r.also })) {
+        const id = (r.ctrl ? 'ctrl+' : '') + k; assert.ok(!seen.has(id), ctx + ': tecla repetida ' + id); seen.add(id);
+        assert.strictEqual(K.actionOf(ctx, press(k, { ctrlKey: !!r.ctrl })), act);
+        assert.strictEqual(K.actionOf(ctx, press(k.toUpperCase(), { ctrlKey: !!r.ctrl })), act, 'maiúscula também');
+        assert.strictEqual(K.actionOf(ctx, press(k, { altKey: true })), '');
+      }
+    }
+  }
+  assert.strictEqual(K.actionOf('player', press('f', { ctrlKey: true })), '', 'Ctrl + F não é do player');
+  assert.strictEqual(K.actionOf('pages', press('+', { ctrlKey: true })), 'in');
+  assert.strictEqual(K.actionOf('pages', press(' ', { shiftKey: true })), 'back');
+  // cada ação aparece no arquivo que trata a tela
+  const owner = { player: 'app.js', cast: 'app.js', tv: 'tv.js', pages: 'comics.js', text: 'comics.js', photo: 'photo-view.js', app: 'dialog.js' };
+  const skip = { app: ['open', 'close'] }; // Enter e Esc: botões e janelas do próprio navegador
+  for (const [ctx, file] of Object.entries(owner)) {
+    const src = read(file);
+    assert.ok(src.includes('KeysLogic.actionOf('), file);
+    for (const r of K.KEYS[ctx]) for (const act of Object.values(r.keys || {})) if (!(skip[ctx] || []).includes(act)) assert.ok(new RegExp("['\\s{,(]" + act + "\\b").test(src), `${ctx}: ${act} em ${file}`);
+  }
+  const rows = K.rowsOf('player', (k) => STRINGS['pt-BR'][k]);
+  assert.deepStrictEqual(rows[0], { id: 'k.toggle', label: 'Tocar ou pausar', groups: [['Espaço']] });
+  assert.ok(read('index.html').includes('data-keys'));
+});
+
+ok('atualização: baixa o arquivo certo, recusa adulterado, sem código, endereço estranho e versão antiga', async () => {
+  const { Updater, allowedHop, installerUrl } = require('../src/updater');
+  const REL = 'https://github.com/wanderalvess/Lectern-fork/releases/download/desktop-v9.1.0/', EXE = REL + 'Lectern-Setup-9.1.0.exe';
+  for (const u of [EXE, 'https://release-assets.githubusercontent.com/a?x=1', 'https://objects.githubusercontent.com/a']) assert.ok(allowedHop(u), u);
+  for (const u of ['http://github.com/wanderalvess/Lectern-fork/releases/download/x/a.exe', 'https://github.com/outro/Lectern-fork/releases/download/x/a.exe', 'https://github.com/wanderalvess/Lectern-fork/releases/download/../../../../outro/x.exe', 'https://github.com.evil.test/wanderalvess/Lectern-fork/releases/download/a.exe', 'https://a@release-assets.githubusercontent.com/x', 'https://release-assets.githubusercontent.com:8443/x', 'https://raw.githubusercontent.com/x', 'file:///C:/x.exe', '']) assert.ok(!allowedHop(u), u);
+  assert.strictEqual(installerUrl({ version: '9.1.0' }), EXE);
+  for (const exe of ['https://evil.test/Lectern-Setup-9.1.0.exe', REL + '../x.exe', REL + 'a.bat', REL.replace('9.1.0', '1.0.0') + 'Lectern-Setup-1.0.0.exe']) assert.strictEqual(installerUrl({ version: '9.1.0', exe }), '', exe);
+
+  // servidor local no lugar do GitHub; o "instalador" é um arquivo de texto
+  const body = Buffer.concat([Buffer.from('arquivo inofensivo de teste\n'), crypto.randomBytes(300 * 1024)]), sha = crypto.createHash('sha256').update(body).digest('hex');
+  let mode = 'ok'; const asked = [];
+  const srv = http.createServer((q, r) => {
+    if (q.url === '/hop') { r.writeHead(302, { Location: mode === 'evil' ? 'https://evil.test/x.exe' : 'https://release-assets.githubusercontent.com/file' }); return r.end(); }
+    if (mode === '404') { r.writeHead(404); return r.end(); }
+    r.writeHead(200, { 'Content-Length': mode === 'huge' ? 9e9 : body.length });
+    if (mode === 'slow') { r.write(body.subarray(0, 1000)); return; } // não termina: é a pessoa que cancela
+    if (mode === 'cut') { r.write(body.subarray(0, 1000)); return setTimeout(() => r.destroy(), 20); }
+    if (mode === 'huge') { r.write('x'); return; }
+    r.end(mode === 'bad' ? Buffer.concat([body.subarray(0, body.length - 1), Buffer.from([body[body.length - 1] ^ 1])]) : body);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + srv.address().port;
+  const dir = path.join(tmp, 'updates'), files = () => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+  const opened = [], evs = []; let quits = 0, busy = false;
+  const mk = (o = {}) => new Updater({ dir, current: '1.7.0', enabled: true, spare: 0, stall: 2000, busy: () => busy, quit: () => { quits++; }, open: async (f) => { opened.push(f); return ''; }, send: (e) => evs.push(e), fetch: (u, x) => { asked.push(u); return REAL_FETCH(base + (u.startsWith('https://github.com/') ? '/hop' : '/file'), x); }, ...o });
+  const info = { version: '9.1.0', sha256: sha.toUpperCase(), url: 'x' };
+  const tryIt = async (m, d = info, o) => { mode = m; const u = mk(o); const c = await u.check(d); const s = await u.download(); return { c, s, u }; };
+  try {
+    // o que nem começa
+    assert.strictEqual(await mk().check({ version: '1.7.0', sha256: sha }), null, 'mesma versão');
+    assert.strictEqual(await mk().check({ version: '1.6.9', sha256: sha }), null, 'nunca volta para uma versão antiga');
+    assert.strictEqual(await mk().check({ version: '9.1.0/../x', sha256: sha }), null);
+    for (const x of [undefined, '', 'abc', sha + '0']) { const r = await tryIt('ok', { version: '9.1.0', sha256: x }); assert.deepStrictEqual([r.c.can, r.s.err], [false, 'UPD_HASH_MISSING']); }
+    { const r = await tryIt('ok', { ...info, exe: 'https://evil.test/Lectern-Setup-9.1.0.exe' }); assert.deepStrictEqual([r.c.can, r.s.err], [false, 'UPD_ADDRESS']); }
+    assert.strictEqual(asked.length, 0, 'nada disso chegou à rede');
+    assert.strictEqual((await tryIt('ok', info, { enabled: false })).c.can, false);
+    // o que falha no caminho apaga tudo e não abre nada
+    for (const [m, code] of [['evil', 'UPD_ADDRESS'], ['bad', 'UPD_HASH_BAD'], ['404', 'UPD_NET'], ['cut', 'UPD_NET'], ['huge', 'UPD_SIZE']]) {
+      const r = await tryIt(m); assert.deepStrictEqual([r.s.st, r.s.err, files()], ['err', code, []], m);
+      await assert.rejects(() => r.u.install(true), /UPD_NONE/);
+    }
+    assert.ok(!asked.some((u) => u.includes('evil')), 'o endereço estranho nem é pedido');
+    { const r = await tryIt('ok', info, { spare: 1e18 }); assert.deepStrictEqual([r.s.err, files()], ['UPD_SPACE', []]); }
+    // cancelar no meio
+    { mode = 'slow'; const u = mk(); await u.check(info); const p = u.download(); const t0 = Date.now(); while (!files().length && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 5)); assert.ok(u.running); u.cancel(); const s = await p; assert.deepStrictEqual([s.st, s.err, files(), u.running], ['idle', '', [], false]); }
+    // certo: fica pronto, mas só abre com o clique
+    const { c, s, u } = await tryIt('ok');
+    assert.deepStrictEqual([c, s.st, s.got, files()], [{ name: '9.1.0', can: true }, 'ready', body.length, ['Lectern-Setup-9.1.0.exe']]);
+    assert.ok(evs.some((e) => e.type === 'update' && e.st === 'run'));
+    assert.deepStrictEqual([opened.length, quits], [0, 0], 'nada é executado sozinho');
+    busy = true; await assert.rejects(() => u.install(false), /UPD_BUSY/); assert.strictEqual(opened.length, 0); // downloads de vídeo em andamento: avisa antes
+    // o Windows não abriu: o app não fecha
+    const no = mk({ open: async () => 'erro' }); await no.check(info); assert.strictEqual(no.state().st, 'ready', 'já baixado: não baixa de novo');
+    await assert.rejects(() => no.install(true), /UPD_OPEN/); assert.strictEqual(quits, 0);
+    await u.install(true);
+    assert.deepStrictEqual([opened, quits], [[path.join(dir, 'Lectern-Setup-9.1.0.exe')], 1]);
+    // trocado no disco depois de conferido
+    fs.appendFileSync(path.join(dir, 'Lectern-Setup-9.1.0.exe'), 'x');
+    await assert.rejects(() => u.install(true), /UPD_HASH_BAD/); assert.deepStrictEqual([files(), quits], [[], 1]);
+    // ao abrir de novo já atualizado, o instalador usado e os restos somem
+    fs.writeFileSync(path.join(dir, 'Lectern-Setup-9.1.0.exe'), 'x'); fs.writeFileSync(path.join(dir, 'Lectern-Setup-9.2.0.exe.part'), 'x');
+    mk({ current: '9.1.0' }); assert.deepStrictEqual(files(), []);
+  } finally { srv.closeAllConnections(); srv.close(); }
+});

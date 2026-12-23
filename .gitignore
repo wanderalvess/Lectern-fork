@@ -27,3 +27,13 @@ dist/
 
 # versão web (PWA) gerada por `npm run build:pwa` em mobile/
 hosting/app/
+
+# segredos e restos locais que nunca entram no repositório
+.env
+.env.*
+*.keystore
+*.pem
+*.p12
+google-services.json
+*serviceAccount*.json
+.lectern-apk-tmp/

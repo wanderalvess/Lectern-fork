@@ -1,0 +1,83 @@
+/* Controle da TV com o Lectern, entrar por QR code, painel de atalhos e faixa de atualização.
+   Cores sempre pelas variáveis de design/tokens.css (os dois temas). Carregado depois de pages.css. */
+
+/* ---------- janela por cima de tudo (também da foto e do leitor) */
+.sheet.dlg { z-index: 600; }
+.sheet.dlg .sheet-box { display: block; } .sheet.dlg .sheet-box:focus { outline: none; }
+.sheet.dlg button:focus-visible, .tv-row button:focus-visible, .cast-menu button:focus-visible, .seg button:focus-visible, .upd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- "Transmitir para": TVs com o Lectern aberto e TVs da rede */
+.cast-menu { width: 340px; max-height: 62vh; overflow-y: auto; }
+.cast-menu.up { top: auto; bottom: calc(100% + 6px); } /* janela baixa: abre para cima */
+#castTvs, #castDlna { display: grid; gap: 2px; }
+#castTvs { margin-bottom: 8px; }
+.tv-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tv-row .btn { flex: none; margin-right: 6px; }
+.tv-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.tv-pick > svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--accent-h); }
+.tv-pick span { min-width: 0; } .tv-pick b, .tv-pick small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-pick small { margin-top: 2px; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+#accTvs:not(:empty) { border-top: 1px solid var(--line); padding: 8px; }
+#accTvs .tv-row { padding: 8px 6px 8px 10px; }
+
+/* ---------- controle da TV */
+.sheet-box.tvc { width: min(480px, 100%); padding: 24px 26px 20px; }
+.tvc header { display: flex; align-items: center; gap: 14px; margin-right: 44px; }
+.tvc header > svg { flex: none; width: 42px; height: 42px; padding: 10px; border-radius: 13px; background: var(--accent-soft); color: var(--accent-h); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tvc header div { min-width: 0; } .tvc h2 { margin: 0; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tvc header small { color: var(--muted); font-size: 13.5px; }
+.tvc-now { margin: 22px 0 14px; min-height: 48px; }
+.tvc-now b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.tvc-now span { display: block; margin-top: 4px; color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tvcSeek { width: 100%; margin: 0; padding: 0; border: 0; height: 20px; background: none; accent-color: var(--accent); cursor: pointer; } #tvcSeek:disabled { cursor: default; opacity: .5; }
+.tvc-times { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tvc-main { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px 0 6px; }
+.tvc-b { width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--surface2); color: var(--text); display: grid; place-items: center; cursor: pointer; }
+.tvc-b:hover:not(:disabled) { background: var(--surface3); }
+.tvc-b:disabled { opacity: .38; cursor: default; }
+.tvc-b svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tvc-b svg text { fill: currentColor; stroke: none; font: 700 7px var(--font); }
+.tvc-b.big { width: 66px; height: 66px; background: var(--ds-grad-brand); color: #fff; } .tvc-b.big:hover:not(:disabled) { background: var(--ds-grad-brand); filter: brightness(1.08); }
+.tvc-b.big svg { width: 30px; height: 30px; stroke-width: 3; } .tvc-b.big svg .play { fill: currentColor; stroke: none; }
+.tvc-msg { margin: 10px 0 0; text-align: center; color: var(--text2); font-size: 13.5px; line-height: 1.45; } .tvc-msg:empty { display: none; }
+.tvc footer { display: flex; align-items: center; gap: 16px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.45; } .tvc footer .btn { flex: none; }
+
+/* ---------- entrar: telefone ou QR code */
+.seg { display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--surface2); }
+.seg button { flex: 1; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: var(--text2); font: 600 14px var(--font); cursor: pointer; }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+.qr-row { display: flex; align-items: center; gap: 20px; }
+.qr-box { flex: none; width: 188px; height: 188px; border-radius: 14px; background: #fff; display: grid; place-items: center; overflow: hidden; } .qr-box:empty { background: var(--surface2); }
+/* stroke: none: o contorno dos ícones (styles.css) cobriria os quadradinhos e o celular não leria o código */
+.qr-box svg { display: block; width: 100%; height: 100%; stroke: none; } .qr-box .spinner { width: 26px; height: 26px; border-color: #d9dcec; border-top-color: #5568f0; }
+.qr-row .steps { font-size: 14px; line-height: 1.5; padding-left: 20px; } .qr-row .steps li + li { margin-top: 8px; }
+#loginQr p { margin: 0; line-height: 1.5; } #qrNote:empty { display: none; }
+
+/* o menu do usuário fica por cima do destaque do Início */
+.topbar { position: relative; z-index: 20; }
+
+/* ---------- atalhos de teclado */
+.keys-btn { padding-inline: 10px; } .keys-btn svg { width: 19px; height: 19px; }
+.btn svg, .menu-item svg { flex: none; }
+.sheet-box.keys-box { width: min(900px, 100%); padding: 26px 28px; }
+.keys-box header { margin-right: 44px; } .keys-box h2 { margin: 0; font-size: 21px; } .keys-box header p { margin: 4px 0 20px; font-size: 14px; }
+.ks-grid { columns: 2; column-gap: 32px; }
+.ks-sec { break-inside: avoid; margin-bottom: 22px; }
+.ks-sec h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 14.5px; }
+.ks-sec h3 em { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-h); }
+.ks-row { display: flex; align-items: center; gap: 14px; padding: 6px 0; font-size: 13.5px; line-height: 1.35; color: var(--text2); border-top: 1px solid var(--line); }
+.ks-k { flex: 0 0 168px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .ks-k i { font-style: normal; color: var(--muted); font-size: 12px; padding: 0 2px; }
+.ks-k kbd { min-width: 26px; padding: 3px 7px; border-radius: 7px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface2); color: var(--text); font: 700 12px/1.35 var(--font); text-align: center; }
+
+/* ---------- atualização: faixa do topo (sempre escura) e Conta > Sobre */
+.upd-t { flex: 1; min-width: 0; } .upd-t b, .upd-t small { display: block; } .upd-t b { font-variant-numeric: tabular-nums; } .upd-t small { margin-top: 2px; font-size: 12.5px; line-height: 1.45; opacity: .88; overflow-wrap: anywhere; }
+.upd-t small.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upd .btn { flex: none; background: rgba(255, 255, 255, .16); border-color: transparent; color: #fff; } .upd .btn.primary { background: #fff; color: #25285e; box-shadow: none; }
+.upd .btn:focus-visible { outline-color: #fff; } .upd-x { padding: 8px; }
+.upd .thin, [data-upd] .thin { margin-top: 6px; max-width: 420px; height: 5px; } [data-upd] .thin { background: var(--surface3); }
+[data-upd]:not(:empty) { margin: 0 0 22px; }
+[data-upd] .set-row { flex-wrap: wrap; } [data-upd] .upd-t { flex: 1 1 260px; }
+
+@media (max-width: 1100px) { .ks-k { flex-basis: 150px; } }
+
+/* o aviso rápido aparece também por cima das janelas */
+.toast { z-index: 700; }

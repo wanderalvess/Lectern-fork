@@ -98,7 +98,8 @@ class Downloads {
   }
   async removeAll() { for (const k of Object.keys(this.idx)) await this.remove(k); return this.list(); }
   retry(key) { const e = this.idx[key]; if (e && (e.st === 'err' || e.st === 'paused')) { e.st = 'queued'; e.err = ''; this._save(); this._emit(key, true); this._pump(); } return this.list(); }
-  resume() { for (const [k, e] of Object.entries(this.idx)) if (e.st === 'paused') { e.st = 'queued'; this._emit(k, true); } this._save(); this._pump(); }
+  // can(e): se dá para baixar agora (sem o Telegram conectado, o que é dele continua pausado em vez de falhar).
+  resume(can = () => true) { for (const [k, e] of Object.entries(this.idx)) if (e.st === 'paused' && can(e)) { e.st = 'queued'; this._emit(k, true); } this._save(); this._pump(); }
 
   async _pump() {
     if (this.pumping) return;
@@ -123,7 +124,8 @@ class Downloads {
       if (!e.mime || !e.size) { const info = await src.getMediaInfo(cid, id); e.mime = info.mime; e.size = info.size; }
       if (!e.file) {
         const ext = EXT[e.mime] || (String(e.mime).startsWith('audio/') ? 'mp3' : 'mp4');
-        e.file = `${safeFileName(e.title || 'video')} [${safeFileName(e.cid, 20).replace(/\s/g, '_')}-${e.id}].${ext}`;
+        // O id entra no nome do arquivo: só letras, números, _ e - (nunca um caminho).
+        e.file = `${safeFileName(e.title || 'video')} [${safeFileName(e.cid, 20).replace(/\s/g, '_')}-${String(e.id).replace(/[^0-9A-Za-z_-]/g, '_').slice(0, 80)}].${ext}`;
       }
       const part = path.join(this.dir, e.file + '.part');
       // Espaço: o que falta baixar mais uma folga.
