@@ -2294,3 +2294,37 @@ ok('atualização: baixa o arquivo certo, recusa adulterado, sem código, endere
     mk({ current: '9.1.0' }); assert.deepStrictEqual(files(), []);
   } finally { srv.closeAllConnections(); srv.close(); }
 });
+
+ok('celular: capas do TMDB chegam para filme e série, e só no formato esperado', async () => {
+  const had = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  try {
+    const M = await import('../mobile/src/ui/tmdb.js');
+    const evil = '"><img src=x onerror=alert(1)>';
+    const film = { id: 603, poster_path: '/abc123.jpg', overview: 'Sinopse', genre_ids: [1], vote_average: 8.21, release_date: '1999-03-31' };
+    const api = { tmdb: async (p) => {
+      if (p.startsWith('/genre/')) return { genres: [{ id: 1, name: 'Ação' }] };
+      if (p.includes('/release_dates')) return { results: [{ iso_3166_1: 'BR', release_dates: [{ certification: '14' }] }] };
+      if (p.startsWith('/search/tv')) return { results: [{ id: 9, name: 'Série', poster_path: evil, overview: '', genre_ids: [], vote_average: 7, first_air_date: evil }] };
+      return { results: [film] };
+    } };
+    const l = { title: 'Matrix' };
+    for (const year of ['1999', '']) { // com e sem ano no nome: o parâmetro não pode esconder a função que lê o ano
+      await new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error('a capa não chegou')), 2000); M.enrich(api, [l], () => ({ year }), () => { clearTimeout(t); resolve(); }); });
+      const v = M.tmdbInfo(l, year);
+      assert.deepStrictEqual([v.id, v.p, v.y, v.c, v.r], [603, '/abc123.jpg', '1999', '14', 8.2]);
+    }
+    const tv = await M.loadTv(api, 'Série');
+    assert.deepStrictEqual([tv.p, tv.y], ['', '']);
+  } finally { if (had === undefined) delete globalThis.localStorage; else globalThis.localStorage = had; }
+});
+
+ok('celular: reassistir ou marcar à mão não perde o "Assistido"', async () => {
+  const { progressPatch } = await import('../mobile/src/ui/progress.js');
+  const keep = (cur, patch) => ({ ...cur, ...patch }); // como a gravação do app junta os campos
+  assert.strictEqual(keep({ done: true }, progressPatch(26, 165)).done, true, 'reviu o começo');
+  assert.ok(!keep({}, progressPatch(26, 165)).done);
+  assert.strictEqual(keep({}, progressPatch(160, 165)).done, true, 'chegou ao fim');
+  assert.strictEqual(keep({ done: false }, progressPatch(160, 165, false)).done, false, 'desmarcada à mão no fim');
+  assert.ok(!progressPatch(0, 0).done);
+});

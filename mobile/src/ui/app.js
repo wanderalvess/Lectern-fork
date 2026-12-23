@@ -25,6 +25,7 @@ import { attachMse, mseAvailable } from './tv-mse.js';
 import { qrSvg } from './qr.js';
 import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
 import { tvName, estimatePos } from './tv-remote.js';
+import { progressPatch } from './progress.js';
 import { startTvHost, createRemoteClient, tvIdentity } from './remote.js';
 
 // Imagem 1x1 transparente: sem ela o WebView desenha um "play" preto gigante e esticado antes do 1º quadro.
@@ -768,7 +769,7 @@ function renderLogin() {
     if (!EMAIL_RE.test(email)) { state.loginErr = t('m.login.forgotNeedEmail'); return renderLogin(); }
     state.loginBusy = true; state.loginErr = ''; renderLogin();
     try { await api.syncResetPassword(email); state.loginMsg = t('m.login.forgotSent', { email }); }
-    catch (err) { state.loginErr = /EMAIL_NOT_FOUND/.test(err.message) ? t('m.login.accBad') : err.message; }
+    catch (err) { if (/EMAIL_NOT_FOUND/.test(err.message)) state.loginMsg = t('m.login.forgotSent', { email }); else state.loginErr = err.message; } // não conta se o e-mail tem conta
     state.loginBusy = false;
     renderLogin();
   });
@@ -2496,10 +2497,10 @@ function renderPlayer() {
     video.play().catch(() => {});
   };
 
+  let autoDone = true; // desmarcou à mão: chegar ao fim não marca de novo
   const saveProg = () => {
     if (!video.duration) return;
-    const done = video.currentTime / video.duration > 0.9;
-    api.setProgress(c.id, l.id, { pos: video.currentTime, dur: video.duration, done });
+    api.setProgress(c.id, l.id, progressPatch(video.currentTime, video.duration, autoDone));
   };
   const timer = setInterval(saveProg, 5000);
   playerTimer = timer;
@@ -2595,6 +2596,7 @@ function renderPlayer() {
     e.stopPropagation();
     const was = !!(state.progress[c.id]?.[l.id]?.done);
     const patch = { pos: video.currentTime || 0, dur: video.duration || l.duration || 0, done: !was };
+    autoDone = !was;
     Promise.resolve(api.setProgress(c.id, l.id, patch)).catch(() => {});
     ((state.progress[c.id] ||= {})[l.id] = { ...(state.progress[c.id][l.id] || {}), ...patch });
     markBtn.classList.toggle('active', !was);

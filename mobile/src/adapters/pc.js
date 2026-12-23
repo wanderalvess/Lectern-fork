@@ -3,6 +3,15 @@
 import { PIECE, isLanIp, validKey, linkKeys, signedPath, open } from '../../../core/pc-link.js';
 
 export const isPcId = (courseId) => String(courseId).startsWith('pc:');
+// O computador é da mesma conta, mas o que ele manda é dado de fora: só entram os campos esperados, no tipo esperado.
+const SAFE_ID = /^pc:[A-Za-z0-9]{1,64}$/;
+const KINDS = ['course', 'movie', 'series', 'anime', 'video', 'sports'];
+const str = (v, max) => String(v ?? '').slice(0, max);
+const cleanCourse = (c) => ({ id: String(c.id), title: str(c.title, 200), kind: KINDS.includes(c.kind) ? c.kind : 'video', count: c.count == null ? null : Math.max(0, Math.floor(Number(c.count)) || 0) });
+const cleanLesson = (l, courseId) => ({
+  id: String(l.id), courseId, title: str(l.title, 300), fileName: str(l.fileName, 300), section: str(l.section, 300), sub: str(l.sub, 600), caption: str(l.sub, 600),
+  size: Math.max(0, Number(l.size) || 0), mime: /^video\/[\w.+-]{1,40}$/.test(String(l.mime)) ? String(l.mime) : 'video/mp4', date: Math.max(0, Math.floor(Number(l.date)) || 0), order: Math.max(0, Math.floor(Number(l.order)) || 0), duration: 0,
+});
 const RETRY = 60000;      // o computador não respondeu: tenta de novo depois disso (ou quando a pessoa abre a pasta)
 const REFRESH = 60000;
 
@@ -54,7 +63,7 @@ export function createPcSource({ store, transport, emit = () => {}, now = Date.n
       try {
         const r = await askJson(id, '/lib'), pc = pcs()[id];
         if (!pc) return;
-        const courses = (r.courses || []).filter((c) => c && isPcId(c.id));
+        const courses = (Array.isArray(r.courses) ? r.courses : []).filter((c) => c && SAFE_ID.test(String(c.id))).slice(0, 500).map(cleanCourse);
         changed = JSON.stringify(courses) !== JSON.stringify(pc.courses);
         if (changed || pc.name !== r.name) { pc.name = String(r.name || 'PC').slice(0, 60); pc.courses = courses; store.save(); }
       } catch {}
@@ -108,7 +117,8 @@ export function createPcSource({ store, transport, emit = () => {}, now = Date.n
     async getLessons(courseId) {
       const id = owner(courseId), cached = store.data.lessons[courseId];
       try {
-        const items = (await askJson(id, `/c/${encodeURIComponent(courseId)}`)).map((l) => ({ ...l, courseId, duration: 0, caption: l.sub || '' }));
+        const got = await askJson(id, `/c/${encodeURIComponent(courseId)}`);
+        const items = (Array.isArray(got) ? got : []).filter((l) => l && /^[A-Za-z0-9]{1,64}$/.test(String(l.id))).map((l) => cleanLesson(l, courseId));
         store.data.lessons[courseId] = { items, syncedAt: now() };
         store.save();
         return items;

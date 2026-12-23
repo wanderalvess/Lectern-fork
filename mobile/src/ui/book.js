@@ -16,7 +16,16 @@ function resolvePath(baseDir, href) {
 }
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' };
-const DROP = 'script,style,link,meta,title,iframe,object,embed,form,input,button,audio,video,base,noscript';
+const DROP = 'script,style,link,meta,title,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,option,dialog,audio,video,source,track,picture,map,area,svg,math,template,slot,portal,marquee,xmp,noembed,noframes,plaintext,base,noscript';
+// Atributos que um livro pode trazer. Todo o resto sai (eventos, estilos, classes, ids, name, xlink:href, srcset, usemap...):
+// nada do livro aciona ou imita a tela do app, nem busca algo fora do próprio arquivo.
+const ATTRS = new Set(['alt', 'title', 'lang', 'dir', 'colspan', 'rowspan', 'start', 'reversed', 'type', 'value', 'datetime', 'cite']);
+const keepAttr = (el, name) => ATTRS.has(name) || (name === 'src' && el.localName === 'img') || (name === 'href' && el.localName === 'a');
+
+function mathText(m) {
+  m.querySelectorAll('annotation, annotation-xml').forEach((n) => n.remove());
+  return (m.getAttribute('alttext') || m.textContent || '').replace(/\s+/g, ' ').trim();
+}
 
 export async function openEpub(bytes) {
   const JSZip = (await import('jszip')).default;
@@ -91,15 +100,18 @@ export async function openEpub(bytes) {
       const chapterPath = spine[i];
       const dir = dirname(chapterPath);
       const doc = new DOMParser().parseFromString((await text(chapterPath)) || '', 'text/html');
-      doc.querySelectorAll(DROP).forEach((n) => n.remove());
       // capas em SVG viram <img> normais
       for (const im of [...doc.querySelectorAll('svg image')]) {
         const h = im.getAttribute('href') || im.getAttribute('xlink:href');
         const svg = im.closest('svg');
         if (h && svg) { const img = doc.createElement('img'); img.setAttribute('src', h); svg.replaceWith(img); }
       }
+      // <picture> dá lugar à <img> de dentro, e a fórmula (MathML) ao texto dela: sem isto sumiriam do livro
+      for (const p of [...doc.querySelectorAll('picture')]) { const img = p.querySelector('img'); if (img) p.replaceWith(img); }
+      for (const m of [...doc.querySelectorAll('math')]) m.replaceWith(doc.createTextNode(mathText(m)));
+      doc.querySelectorAll(DROP).forEach((n) => n.remove());
       for (const n of doc.querySelectorAll('*')) {
-        for (const a of [...n.attributes]) if (/^on/i.test(a.name) || a.name === 'style') n.removeAttribute(a.name);
+        for (const a of [...n.attributes]) if (!keepAttr(n, a.name.toLowerCase())) n.removeAttribute(a.name);
       }
       for (const img of [...doc.querySelectorAll('img')]) {
         const s = img.getAttribute('src');

@@ -71,6 +71,14 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.6.5 — 2026-12-23
+- Rever uma aula, ou marcá-la como concluída no player, não perde mais o "Assistido".
+- **Segurança**: livros EPUB só trazem texto, imagens do próprio arquivo e links entre capítulos; nada do livro aciona ou imita a tela do app.
+- **Segurança**: o que vem do computador (Vídeos do PC) e do TMDB é conferido antes de usar, e dados da conta online não alteram o funcionamento interno do app.
+- **Segurança**: a atualização só aceita endereços da página de versões do projeto no GitHub.
+- **Segurança**: "Esqueci minha senha" não revela mais se um e-mail tem conta.
+- **Segurança**: página do app com regras mais rígidas (CSP), cabeçalhos de proteção no site e dependências de montagem atualizadas.
+
 ### 3.6.4 — 2026-12-22
 - O topo do Início, de Vídeos e da página do canal contava a barra de status duas vezes: sobrava um vão e a capa cobria o botão Voltar.
 - Quadrinhos em PDF abrem com as cores certas; só os livros abrem invertidos no tema escuro.

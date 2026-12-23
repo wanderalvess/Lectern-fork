@@ -4,6 +4,13 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.5', 'Mais segurança', [
+      'Livros EPUB não conseguem mais imitar a tela do app nem buscar arquivos na internet.',
+      'O app confere tudo o que recebe do computador e do serviço de capas de filmes antes de usar.',
+      'A atualização só aceita arquivos da página oficial de versões do Lectern.',
+      'Rever uma aula ou marcar como concluída não perde mais o "Assistido".',
+      'Em "Esqueci minha senha", o app não revela mais se um e-mail tem conta.',
+    ]],
     ['3.6.4', 'Ajustes no celular', [
       'O topo do Início, de Vídeos e dos canais não deixa mais um vão, e o botão Voltar fica livre.',
       'Quadrinhos em PDF abrem com as cores certas.',
@@ -78,6 +85,13 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.5', 'Stronger security', [
+      'EPUB books can no longer imitate the app screen or fetch files from the internet.',
+      'The app checks everything it receives from your computer and from the movie cover service before using it.',
+      'Updates only accept files from the official Lectern releases page.',
+      'Rewatching a lesson or marking it as completed no longer loses the "Watched" mark.',
+      '"Forgot my password" no longer reveals whether an email has an account.',
+    ]],
     ['3.6.4', 'Phone fixes', [
       'The top of Home, Videos and channels no longer leaves a gap, and the Back button is not covered.',
       'PDF comics open with the right colors.',
@@ -152,6 +166,13 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.5', 'Más seguridad', [
+      'Los libros EPUB ya no pueden imitar la pantalla de la app ni buscar archivos en internet.',
+      'La app comprueba todo lo que recibe del ordenador y del servicio de carátulas antes de usarlo.',
+      'La actualización solo acepta archivos de la página oficial de versiones de Lectern.',
+      'Volver a ver una clase o marcarla como completada ya no pierde la marca de vista.',
+      'En "Olvidé mi contraseña", la app ya no revela si un correo tiene cuenta.',
+    ]],
     ['3.6.4', 'Ajustes en el móvil', [
       'La parte de arriba de Inicio, Videos y los canales ya no deja un hueco, y el botón Volver queda libre.',
       'Los cómics en PDF se abren con los colores correctos.',

@@ -6,6 +6,10 @@ const DOWNLOAD = 'https://github.com/wanderalvess/Lectern-fork/releases/latest';
 const APK = 'https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk';
 const EVERY = 6 * 3600 * 1000;
 
+// Endereços de atualização: só a página de versões do projeto no GitHub, venha o que vier no version.json.
+const RELEASES = 'https://github.com/wanderalvess/Lectern-fork/releases';
+const pinned = (u, def) => { const v = String(u || ''); return v === RELEASES || v.startsWith(RELEASES + '/') ? v : def; };
+
 export const currentVersion = () => ({ code: typeof __APP_VERSION_CODE__ === 'number' ? __APP_VERSION_CODE__ : 0, name: typeof __APP_VERSION_NAME__ === 'string' ? __APP_VERSION_NAME__ : '' });
 
 // Devolve {code, name, url, notes} se houver versão mais nova; senão null. `force` ignora o intervalo.
@@ -24,7 +28,7 @@ export async function checkUpdate(force = false) {
     clearTimeout(to);
     if (!r.ok) throw new Error('http ' + r.status);
     const j = await r.json();
-    const upd = Number(j.versionCode) > currentVersion().code ? { code: Number(j.versionCode), name: String(j.versionName || ''), url: String(j.url || DOWNLOAD), apk: String(j.apk || APK), sha256: String(j.sha256 || ''), notes: String(j.notes || '') } : null;
+    const upd = Number(j.versionCode) > currentVersion().code ? { code: Number(j.versionCode), name: String(j.versionName || ''), url: pinned(j.url, DOWNLOAD), apk: pinned(j.apk, APK), sha256: /^[0-9a-f]{64}$/i.test(String(j.sha256 || '')) ? String(j.sha256) : '', notes: String(j.notes || '').slice(0, 600) } : null;
     localStorage.setItem('lectern-upd-at', String(Date.now()));
     localStorage.setItem('lectern-upd', JSON.stringify(upd));
     return upd;
