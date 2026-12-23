@@ -4,6 +4,12 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.6', 'Abertura e Início novos', [
+      'Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.',
+      'No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.',
+      'Na TV, a tela ficou um pouco menor, para caber mais coisa.',
+      'Na TV, clicar num campo de busca com o ponteiro abre o teclado do app, que não fecha sozinho.',
+    ]],
     ['3.6.5', 'Mais segurança', [
       'Livros EPUB não conseguem mais imitar a tela do app nem buscar arquivos na internet.',
       'O app confere tudo o que recebe do computador e do serviço de capas de filmes antes de usar.',
@@ -85,6 +91,12 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.6', 'New opening and Home', [
+      'New opening: a shelf with a film, series, comic, book, lesson and tape spelling Lectern.',
+      'On Home, progress shows as small marks, one per lesson, and covers stand on shelves.',
+      'On TV, the screen is a bit smaller, so more fits.',
+      'On TV, clicking a search field with the pointer opens the app keyboard, which no longer closes by itself.',
+    ]],
     ['3.6.5', 'Stronger security', [
       'EPUB books can no longer imitate the app screen or fetch files from the internet.',
       'The app checks everything it receives from your computer and from the movie cover service before using it.',
@@ -166,6 +178,12 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.6', 'Nueva apertura e Inicio', [
+      'Nueva apertura: un estante con película, serie, cómic, libro, clase y cinta que forman el nombre Lectern.',
+      'En Inicio, el progreso aparece en pequeñas marcas, una por clase, y las portadas van en estantes.',
+      'En la TV, la pantalla quedó un poco más pequeña, para que quepa más.',
+      'En la TV, al hacer clic en un campo de búsqueda con el puntero se abre el teclado de la app, que ya no se cierra solo.',
+    ]],
     ['3.6.5', 'Más seguridad', [
       'Los libros EPUB ya no pueden imitar la pantalla de la app ni buscar archivos en internet.',
       'La app comprueba todo lo que recibe del ordenador y del servicio de carátulas antes de usarlo.',

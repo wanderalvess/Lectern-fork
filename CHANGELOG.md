@@ -5,6 +5,10 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.7.2 — 2026-12-23
+- Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.
+- No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.
+
 ### 1.7.1 — 2026-12-23
 - Livros EPUB: imagens dentro de `<picture>`, imagens SVG e fórmulas (MathML, em texto) não somem mais.
 
@@ -73,6 +77,12 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 - Primeira versão do instalador para Windows.
 
 ## Celular (Android)
+
+### 3.6.6 — 2026-12-23
+- Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.
+- No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.
+- Na TV, a tela ficou um pouco menor, para caber mais coisa.
+- Na TV, clicar num campo de busca com o ponteiro abre o teclado do app, que não fecha sozinho.
 
 ### 3.6.5 — 2026-12-23
 - Rever uma aula, ou marcá-la como concluída no player, não perde mais o "Assistido".

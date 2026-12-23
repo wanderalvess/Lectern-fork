@@ -1,14 +1,14 @@
 {
-    "versionCode": 32,
-    "versionName": "3.6.5",
-    "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Mais segurança nos livros, nas atualizações e no que o app recebe de fora, e rever uma aula ou marcar como concluída não perde mais o Assistido.",
-    "desktop": {
-        "version": "1.7.1",
-        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.1",
-        "notes": "Imagens e fórmulas que sumiam em alguns livros EPUB voltam a aparecer.",
-        "sha256": "0216cd3cfdefb39feafb3106c6bf4a8bedd657db02c27493da6dc5fbda0c74c3"
-    },
-    "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "3ebbb7098e2282298edb7dc93cceb958e733786ff6813f5a2b5363e1ca7d7c70"
+  "versionCode": 33,
+  "versionName": "3.6.6",
+  "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
+  "notes": "Abertura e Início novos, e na TV a tela um pouco menor e a busca que não fecha mais o teclado.",
+  "desktop": {
+    "version": "1.7.2",
+    "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.2",
+    "notes": "Abertura nova e Início com as capas em prateleiras.",
+    "sha256": "8023fa6187e033bcc64a4d8592810f6a5b9ba6ff2b194b73a6204ea250797acf"
+  },
+  "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
+  "sha256": "79e5d03fef422ed31fb8dbf02cfffd449b6c5b39826328767d80410d04888149"
 }

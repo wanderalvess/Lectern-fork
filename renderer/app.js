@@ -612,12 +612,22 @@ function bindCards(root = $('#content')) {
 }
 
 // ---------- Home
+// Progresso do destaque em tracinhos: um por aula (ou por grupo de aulas, quando são muitas).
+// Os já vistos ficam claros e o próximo sai um pouco da fila. O mesmo desenho do app de celular.
+function heroSpines(done, total, pct) {
+  if (!(total > 1)) return `<div class="thin"><i style="width:${pct}%"></i></div>`;
+  const n = Math.min(total, 48), cur = done >= total ? n : Math.min(n - 1, Math.floor(done / (total / n)));
+  let h = '';
+  for (let i = 0; i < n; i++) h += `<i${i < cur ? ' class="d"' : i === cur ? ' class="n"' : ''}></i>`;
+  return `<div class="dh-spines" style="--w:${Math.max(5, Math.min(14, Math.floor(340 / n) - 2))}px" aria-hidden="true">${h}</div>`;
+}
 function heroCard(c, p) {
   return `<div class="dh-hero" data-id="${esc(c.id)}"><div class="bg" style="background:${colorFor(c.title)}">${esc(initials(courseTitle(c)))}${coverImg(c)}</div>
     <div class="dh-body"><div class="dh-eyebrow">${esc(t('home.continue'))}</div><h2>${esc(courseTitle(c))}</h2>
     <p class="dh-sub">${esc(tk('resume.done', c, { done: p.done, total: p.total }))} · ${p.pct}%</p>
-    <div class="thin"><i style="width:${p.pct}%"></i></div>
-    <button class="dh-play" type="button">${I.play || '▶'} ${esc(t('home.continue'))}</button></div></div>`;
+    ${heroSpines(p.done, p.total, p.pct)}
+    <button class="dh-play" type="button">${I.play || '▶'} ${esc(t('home.continue'))}</button></div>
+    <div class="dh-stand"><div class="dh-poster" style="background:${colorFor(c.title)}"><span>${esc(initials(courseTitle(c)))}</span>${coverImg(c)}<i class="dh-ribbon"></i></div></div></div>`;
 }
 function renderHome() {
   if (state.query.trim()) return renderHomeSearch();

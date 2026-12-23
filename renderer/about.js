@@ -4,6 +4,10 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['PC 1.7.2', 'Abertura e Início novos', [
+      'Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.',
+      'No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.',
+    ]],
     ['PC 1.7.1', 'Imagens nos livros EPUB', [
       'Imagens e fórmulas que sumiam em alguns livros EPUB voltam a aparecer.',
     ]],
@@ -65,6 +69,10 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['PC 1.7.2', 'New opening and Home', [
+      'New opening: a shelf with a film, series, comic, book, lesson and tape spelling Lectern.',
+      'On Home, progress shows as small marks, one per lesson, and covers stand on shelves.',
+    ]],
     ['PC 1.7.1', 'Pictures in EPUB books', [
       'Pictures and formulas that went missing in some EPUB books show up again.',
     ]],
@@ -126,6 +134,10 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['PC 1.7.2', 'Nueva apertura e Inicio', [
+      'Nueva apertura: un estante con película, serie, cómic, libro, clase y cinta que forman el nombre Lectern.',
+      'En Inicio, el progreso aparece en pequeñas marcas, una por clase, y las portadas van en estantes.',
+    ]],
     ['PC 1.7.1', 'Imágenes en los libros EPUB', [
       'Las imágenes y fórmulas que desaparecían en algunos libros EPUB vuelven a mostrarse.',
     ]],

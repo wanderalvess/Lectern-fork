@@ -5,7 +5,7 @@ import { pickNext, keyAction, detectTv } from './tv-focus.js';
 
 export const TV = detectTv();
 
-const CANVAS = 1280; // a interface de TV é desenhada para 1280×720 e ampliada até a tela (1080p = 1,5×)
+const CANVAS = 1440; // a tela é montada como se tivesse 1440×810 e ampliada até a largura real (1080p = 1,33×)
 const FOCUSABLE = 'button, a[href], input, select, textarea, [data-open-course], [data-play-lesson], [data-tv-focus]';
 const SKIP = '.hh-title, .hh-poster, .m-fav, .m-rail-mark, [data-tv-skip], [type="hidden"], [type="range"]';
 const LAYERS = '[data-tv-layer], #m-sheet, #p-end';
@@ -101,6 +101,9 @@ function sync() {
   if (scr === 'player' && layer && layer.id === 'app') { if (cur) cur.classList.remove('tv-focus'); cur = null; lastScreen = scr; return; }
   const changed = scr !== lastScreen;
   lastScreen = scr;
+  // campo de texto em uso: o redesenho da busca não pode tirar o foco dele (o teclado da TV fecharia a cada letra)
+  const typing = document.activeElement;
+  if (!changed && isText(typing) && visible(typing) && layer && layer.contains(typing)) { if (cur !== typing) setFocus(typing, false); return; }
   if (!changed && cur && visible(cur) && layer && layer.contains(cur)) { if (!cur.classList.contains('tv-focus')) cur.classList.add('tv-focus'); return; }
   const list = focusables(layer);
   if (!list.length) { cur = null; return; }
@@ -294,11 +297,22 @@ export function tvInit(hooks) {
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('keyup', onKeyUp, true);
   new MutationObserver(tvRefocus).observe(document.body, { childList: true, subtree: true });
+  // Clique do ponteiro num campo de texto: abre o teclado do app, como o OK do controle. O teclado da própria TV
+  // fecha quando o ponteiro vai até ele, então o campo nem chega a receber o foco de verdade.
+  window.addEventListener('mousedown', (e) => { if (isText(e.target)) e.preventDefault(); }, true);
+  window.addEventListener('click', (e) => {
+    if (!isText(e.target)) return;
+    e.preventDefault();
+    e.target.blur();
+    setFocus(e.target, false);
+    openOsk(e.target);
+  }, true);
   // ponteiro (controle com cursor, mouse): o item sob o cursor ganha o foco, sem rolar a tela
   let lastMove = 0;
   window.addEventListener('mousemove', (e) => {
     if (e.timeStamp - lastMove < 80) return;
     lastMove = e.timeStamp;
+    if (isText(document.activeElement)) return; // digitando: o ponteiro que passa por cima de outro item não fecha o teclado
     const el = e.target.closest && e.target.closest(FOCUSABLE);
     const layer = topLayer();
     if (el && el !== cur && layer.contains(el) && focusables(layer).includes(el)) setFocus(el, false);

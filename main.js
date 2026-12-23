@@ -50,7 +50,7 @@ function createWindow() {
     height: 820,
     minWidth: 980,
     minHeight: 620,
-    backgroundColor: '#0f1117',
+    backgroundColor: '#0B0C10', // a cor da abertura: a janela não pisca ao abrir
     title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

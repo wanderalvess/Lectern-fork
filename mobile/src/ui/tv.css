@@ -1,6 +1,6 @@
 /* =====================================================================
    Modo TV (10 pés). Tudo aqui vale só com a classe `tv` no <body>: celular e tablet não mudam.
-   Medidas pensadas para uma tela de 1280×720; `tv.js` amplia o <body> (zoom) até a largura real.
+   Medidas pensadas para uma tela de 1440×810; `tv.js` amplia o <body> (zoom) até a largura real.
    ===================================================================== */
 
 body.tv { max-width: none; /* os 100vw do celular encolhem junto com o zoom: em TV de 960 px sobrava um terço da tela */ --tv-nav: 208px; --tv-pad: 60px; --tv-ring: #fff; overflow-x: hidden; cursor: default; }
@@ -311,3 +311,9 @@ body.tv .m-login .wl-note { font-size: 16px; }
 body.tv .m-login .wl-text { max-width: 520px; }
 body.tv .wl-field label { font-size: 18px; }
 body.tv .wl-field .m-input { height: 52px; font-size: 20px; }
+
+/* Início como estante, na TV: tracinhos maiores e parados; a capa fica na tábua, sem sombra */
+body.tv .hh-spines { height: 32px; margin: 24px 0 26px; gap: 3px; }
+body.tv .hh-spines i { height: 21px; width: calc(var(--w) * 1.5); animation: none !important; }
+body.tv .hh-stand { align-self: center; padding: 0 26px 10px; }
+body.tv .hh-stand::after { height: 10px; box-shadow: none; }

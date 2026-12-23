@@ -1001,6 +1001,16 @@ function channelStatus(c) {
   return state.library[c.id] ? 'library' : 'course';
 }
 
+// Progresso do destaque em tracinhos: um por aula (ou por grupo de aulas, quando são muitas).
+// Os já vistos ficam claros e o próximo sai um pouco da fila. Com um item só (um filme) continua a barra.
+function heroProgress(done, total, pct) {
+  if (!(total > 1)) return `<div class="hh-prog"><i style="width:${Math.max(pct, 2)}%"></i></div>`;
+  const n = Math.min(total, 48), cur = done >= total ? n : Math.min(n - 1, Math.floor(done / (total / n)));
+  let h = '';
+  for (let i = 0; i < n; i++) h += `<i${i < cur ? ' class="d"' : i === cur ? ' class="n"' : ''} style="--k:${i}"></i>`;
+  return `<div class="hh-spines" style="--w:${Math.max(5, Math.min(14, Math.floor(340 / n) - 2))}px" aria-hidden="true">${h}</div>`;
+}
+
 function renderHome() {
   const courses = TV ? shownVideos() : shownCourses(); // na TV a leitura fica de fora
   const videos = shownVideos();
@@ -1018,6 +1028,7 @@ function renderHome() {
   const streakText = state.streak === 1 ? t('m.home.streakOne') : t('m.home.streak', { n: state.streak });
   const q = (state.homeQuery || '').trim().toLowerCase();
   const kinds = TV ? videoKindsPresent() : kindsPresent();
+  const onShelf = (items, fn) => (TV ? shelf(items, fn) : `<div class="hm-shelf">${shelf(items, fn)}</div>`); // as capas ficam em pé numa prateleira
   const top = `
       <div class="m-topbar">
         <span class="m-mark${state._markShown ? '' : ' draw'}" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><rect class="mk-ring" x="8" y="8" width="104" height="104" rx="30"/><path class="mk-pg" d="M60 44 C50 38 36 38 26 42 V86 C36 82 50 82 60 88 Z"/><path class="mk-pg r" d="M60 44 C70 38 84 38 94 42 V86 C84 82 70 82 60 88 Z"/><path class="mk-play" d="M72 52 L88 61 L72 70 Z"/></svg></span>
@@ -1043,17 +1054,17 @@ function renderHome() {
       <div class="hh-inner">${top}
         <div class="hh-main">
           <div class="hh-text">
-            <div class="hh-eyebrow">${t('m.home.continue')} · ${t('m.kind.' + kindOf(lastCourse))}</div>
+            <div class="hh-eyebrow"><b>${t('m.home.continue')}</b><span>${t('m.kind.' + kindOf(lastCourse))}</span></div>
             <h2 class="hh-title" data-open-course="${esc(lastCourse.id)}">${esc(lastCourse.title)}</h2>
             <p class="hh-sub">${t(heroSubKey(lastCourse), { done: lc.done, total: lc.total, pct: lastPct })}</p>
             ${lastNext ? `<p class="hh-next">${t('m.home.heroNext', { title: esc(lastNext.title) })}</p>` : ''}
-            <div class="hh-prog"><i style="width:${Math.max(lastPct, 2)}%"></i></div>
+            ${heroProgress(lc.done, lc.total, lastPct)}
             <div class="hh-actions">
               <button class="hh-play" data-open-course="${esc(lastCourse.id)}">${icons.play(20)}<span>${t('m.course.continue')}</span></button>
               ${favBtn('c:' + lastCourse.id)}
             </div>
           </div>
-          <div class="hh-poster" data-open-course="${esc(lastCourse.id)}" style="background:${coverBg(lastCourse)}"><span>${esc(initialsOf(lastCourse.title))}</span><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"></div>
+          <div class="hh-stand"><div class="hh-poster" data-open-course="${esc(lastCourse.id)}" style="background:${coverBg(lastCourse)}"><span>${esc(initialsOf(lastCourse.title))}</span><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"><i class="hh-ribbon"></i></div></div>
         </div>
       </div>
     </section>` : '';
@@ -1065,7 +1076,7 @@ function renderHome() {
 
       ${(() => {
         if (!more.length) return '';
-        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div>${shelf(more, (c) => cardHtml(c, 'dis'))}`;
+        return `<div class="m-sec-head"><h3 class="m-sec-title">${t('m.home.inProgress')}</h3></div>${onShelf(more, (c) => cardHtml(c, 'dis'))}`;
       })()}
 
       ${(() => {
@@ -1080,7 +1091,7 @@ function renderHome() {
         if (!favs.length) return '';
         return `
           <div class="m-sec-head"><h3 class="m-sec-title">${t('m.courses.favs')}</h3></div>
-          ${shelf(TV ? favs : favs.slice(0, 10), (c) => cardHtml(c))}`;
+          ${onShelf(TV ? favs : favs.slice(0, 10), (c) => cardHtml(c))}`;
       })()}
 
       ${(() => {
@@ -1103,7 +1114,7 @@ function renderHome() {
               <h3 class="m-sec-title">${t('m.kind.' + k)}</h3>
               <button class="m-link" data-see-kind="${k}">${t('m.home.seeAll')}</button>
             </div>
-            ${shelf(TV ? items : items.slice(0, 8), (c) => cardHtml(c))}${TV ? '' : '</section>'}`;
+            ${onShelf(TV ? items : items.slice(0, 8), (c) => cardHtml(c))}${TV ? '' : '</section>'}`;
         }).join('');
         return TV ? rows : `<div class="home-kinds">${rows}</div>`;
       })()}

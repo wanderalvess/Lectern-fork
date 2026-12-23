@@ -15,80 +15,58 @@
   <link rel="icon" type="image/png" href="/icon-192.png">
   <title>Lectern</title>
   <style>
-    /* Abertura 2D: aparece já no primeiro quadro e some quando o app termina de carregar (ver src/main.js). */
-    #splash{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;background:#0B0C10;overflow:hidden;transition:opacity .45s ease,transform .45s ease}
-    #splash.out{opacity:0;transform:scale(1.04);pointer-events:none}
-    #splash .glow{position:absolute;width:140vmin;height:140vmin;border-radius:50%;background:radial-gradient(closest-side,rgba(124,140,255,.34),rgba(124,140,255,0) 70%);animation:sp-glow 4s ease-in-out infinite alternate}
-    #splash .grid{position:absolute;inset:-20%;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:44px 44px;transform:perspective(500px) rotateX(58deg) translateY(30%);mask-image:linear-gradient(to top,#000 10%,transparent 65%);-webkit-mask-image:linear-gradient(to top,#000 10%,transparent 65%);animation:sp-grid 6s linear infinite}
-    #splash .stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;transform:translateY(-4vh)}
-    #splash svg{width:min(46vmin,230px);height:auto;overflow:visible}
-    #splash .ring{fill:none;stroke:url(#sp-g);stroke-width:2.6;stroke-linecap:round;stroke-dasharray:400;stroke-dashoffset:400;animation:sp-draw 1.1s cubic-bezier(.6,.05,.2,1) .15s forwards}
-    #splash .book{transform-origin:60px 70px;animation:sp-pop .7s cubic-bezier(.2,1.4,.4,1) .75s both}
-    #splash .pg{fill:#1C1F29;stroke:#7C8CFF;stroke-width:2;stroke-linejoin:round}
-    #splash .lines{stroke:#9AA0B2;stroke-width:2;stroke-linecap:round;opacity:.7}
-    #splash .flip{transform-origin:60px 70px;animation:sp-flip 2.6s ease-in-out 1.5s infinite}
-    #splash .play{fill:#7C8CFF;transform-origin:78px 56px;animation:sp-pop .5s cubic-bezier(.2,1.6,.4,1) 1.25s both}
-    #splash .orb{transform-origin:60px 60px;animation:sp-orbit 9s linear infinite}
-        #splash .orb{opacity:0;animation:sp-orbit 9s linear infinite,sp-fade .6s ease 1.5s forwards}
-    #splash .word{position:relative;clip-path:inset(-60% 0 -60% 0);display:flex;font:700 clamp(30px,8vw,46px)/1 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;letter-spacing:.14em;color:#F2F3F7;padding-left:.14em}
-    #splash .word span{display:inline-block;opacity:0;transform:translateY(60%) rotate(6deg);filter:blur(6px);animation:sp-letter .6s cubic-bezier(.2,.9,.3,1.2) forwards;animation-delay:calc(1.05s + var(--i)*.07s)}
-    #splash .word::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);mix-blend-mode:overlay;transform:translateX(-120%);animation:sp-shine 1.2s ease 2s forwards}
-    #splash .tag{font:500 clamp(12px,3.2vw,15px) system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#9AA0B2;opacity:0;animation:sp-fade .8s ease 1.9s forwards}
-    #splash .bar{position:absolute;left:50%;bottom:calc(9vh + env(safe-area-inset-bottom,0px));width:min(46vw,200px);height:3px;margin-left:calc(min(46vw,200px)/-2);border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;opacity:0;animation:sp-fade .5s ease 1.6s forwards}
-    #splash .bar i{display:block;height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,#7C8CFF,#C5CBFF);animation:sp-bar 1.3s ease-in-out infinite}
-    #splash .dot{position:absolute;width:5px;height:5px;border-radius:50%;background:#7C8CFF;opacity:0;animation:sp-rise 5s ease-in infinite;left:calc(var(--x)*1%);bottom:-10px;animation-delay:calc(var(--d)*1s)}
-    @keyframes sp-draw{to{stroke-dashoffset:0}}
-    @keyframes sp-pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
-    @keyframes sp-flip{0%,15%{transform:scaleX(1)}45%{transform:scaleX(-1)}55%,100%{transform:scaleX(-1)}}
-    @keyframes sp-orbit{to{transform:rotate(360deg)}}
-    @keyframes sp-orbit-rev{to{transform:rotate(-360deg)}}
+    /* Abertura: aparece já no primeiro quadro e sai quando o app termina de carregar (ver src/main.js).
+       Filme, série, gibi, livro, aula, livro e fita caem na prateleira e formam o nome; a fita tomba sobre o vizinho. A luz que corre na
+       prateleira é o "carregando". Tudo desenhado aqui: não depende de fonte nem de imagem. */
+    #splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0B0C10;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);transition:transform .55s cubic-bezier(.76,0,.24,1)}
+    #splash.out{transform:translateY(-115%);pointer-events:none}
+    #splash .lamp{position:absolute;top:0;right:0;bottom:0;left:0;background:radial-gradient(ellipse 58% 40% at 50% 43%,rgba(255,214,160,.17),rgba(255,214,160,0) 72%);opacity:0;animation:sp-fade 1.4s ease .2s forwards}
+    #splash svg{position:relative;width:300px;width:min(80vw,62vh,440px);height:auto;overflow:visible;margin-top:-5vh}
+    #splash .l{fill:none;stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+    #splash .bd{animation:sp-board .5s cubic-bezier(.2,.8,.2,1) both}
+    #splash .s{animation:sp-shelve .6s cubic-bezier(.3,1.35,.5,1) both;animation-delay:calc(.28s + var(--i)*.085s)}
+    #splash .lean{animation:sp-lean .55s cubic-bezier(.3,1.6,.5,1) 1.32s both}
+    #splash .sw{animation:sp-sweep 1.5s ease-in-out 1.7s infinite both}
+    @keyframes sp-board{from{transform:scaleX(0)}to{transform:none}}
+    @keyframes sp-shelve{0%{opacity:0;transform:translateY(-56px) rotate(var(--r))}45%{opacity:1}100%{opacity:1;transform:none}}
+    @keyframes sp-lean{from{transform:none}to{transform:rotate(-8deg)}}
+    @keyframes sp-sweep{from{transform:translateX(-200px)}to{transform:translateX(200px)}}
     @keyframes sp-fade{to{opacity:1}}
-    @keyframes sp-letter{to{opacity:1;transform:none;filter:blur(0)}}
-    @keyframes sp-shine{to{transform:translateX(120%)}}
-    @keyframes sp-bar{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
-    @keyframes sp-glow{from{transform:scale(.85);opacity:.7}to{transform:scale(1.1);opacity:1}}
-    @keyframes sp-grid{to{background-position:0 44px}}
-    @keyframes sp-rise{0%{opacity:0;transform:translateY(0)}15%{opacity:.8}100%{opacity:0;transform:translateY(-70vh)}}
-    @media (prefers-reduced-motion:reduce){#splash *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
-    /* TV (webOS etc.): abertura própria, curta (~1,9 s) e só com opacity/transform (a GPU da TV dá conta; nada repinta).
-       Sequência: halo acende -> marca entra com leve zoom -> nome sobe -> frase -> segura -> some. Sem loops infinitos. */
-    .tvlite #splash .grid,.tvlite #splash .dot,.tvlite #splash .orb,.tvlite #splash .bar,.tvlite #splash .word::after{display:none}
-    .tvlite #splash{transition:opacity .35s ease;transform:none}
-    .tvlite #splash.out{transform:none}
-    .tvlite #splash .glow{animation:tv-glow 1.6s ease-out both;transform:scale(1);opacity:0;will-change:opacity}
-    .tvlite #splash .ring{animation:none;stroke-dashoffset:0}
-    .tvlite #splash .book,.tvlite #splash .play,.tvlite #splash .flip{animation:none;opacity:1;transform:none}
-    .tvlite #splash svg{opacity:0;animation:tv-mark .7s cubic-bezier(.2,.8,.2,1) .15s both;will-change:opacity,transform}
-    .tvlite #splash .word{clip-path:none;opacity:0;animation:tv-rise .6s cubic-bezier(.2,.8,.2,1) .6s both;will-change:opacity,transform}
-    .tvlite #splash .word span{opacity:1;transform:none;filter:none;animation:none}
-    .tvlite #splash .tag{animation:tv-rise .6s ease 1s both;opacity:0}
-    @keyframes tv-glow{0%{opacity:0}60%{opacity:.9}100%{opacity:.7}}
-    @keyframes tv-mark{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
-    @keyframes tv-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    @media (prefers-reduced-motion:reduce){#splash *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}#splash .sw{display:none}#splash{transition:opacity .3s ease}#splash.out{transform:none;opacity:0}}
+    /* TV (webOS etc.): abertura própria, curta (~1,9 s) e só com opacity/transform no desenho inteiro (a GPU da TV dá
+       conta; nada repinta). A estante já vem arrumada e entra com leve zoom; sem loops infinitos. */
+    .tvlite #splash{transition:opacity .35s ease;box-shadow:none}
+    .tvlite #splash.out{transform:none;opacity:0}
+    .tvlite #splash .sw{display:none}
+    .tvlite #splash .bd,.tvlite #splash .s{animation:none}
+    .tvlite #splash .lean{animation:none;transform:rotate(-8deg)}
+    .tvlite #splash .lamp{animation:tv-glow 1.6s ease-out both;will-change:opacity}
+    .tvlite #splash svg{opacity:0;animation:tv-mark .8s cubic-bezier(.2,.8,.2,1) .15s both;will-change:opacity,transform}
+    @keyframes tv-glow{0%{opacity:0}60%{opacity:1}100%{opacity:.8}}
+    @keyframes tv-mark{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
   </style>
   <script>if(/Web0S|webOS|SMART-TV|SmartTV|Tizen|Android TV|AFT|BRAVIA|HbbTV/i.test(navigator.userAgent)||/[?&]tv=1/.test(location.search))document.documentElement.className+=' tvlite'</script>
 </head>
 <body>
   <div id="app"></div>
   <div id="splash" aria-hidden="true">
-    <div class="glow"></div><div class="grid"></div>
-    <i class="dot" style="--x:12;--d:0"></i><i class="dot" style="--x:28;--d:1.6"></i><i class="dot" style="--x:47;--d:.7"></i><i class="dot" style="--x:63;--d:2.4"></i><i class="dot" style="--x:79;--d:1.1"></i><i class="dot" style="--x:91;--d:3"></i>
-    <div class="stage">
-      <svg viewBox="0 0 120 120" fill="none">
-        <defs><linearGradient id="sp-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C8CFF"/><stop offset="1" stop-color="#C5CBFF"/></linearGradient></defs>
-        <rect class="ring" x="6" y="6" width="108" height="108" rx="30"/>
-        <g class="orb sat"><circle cx="60" cy="-2" r="3.2" fill="#7C8CFF"/><circle cx="122" cy="60" r="2.4" fill="#C5CBFF"/><circle cx="60" cy="122" r="3.2" fill="#7C8CFF"/><circle cx="-2" cy="60" r="2.4" fill="#C5CBFF"/></g>
-        <g class="book">
-          <path class="pg" d="M60 44 C50 38 36 38 26 42 V86 C36 82 50 82 60 88 Z"/>
-          <path class="lines" d="M34 52 H52 M34 61 H52 M34 70 H46"/>
-          <g class="flip"><path class="pg" d="M60 44 C70 38 84 38 94 42 V86 C84 82 70 82 60 88 Z"/></g>
-        </g>
-        <path class="play" d="M72 50 L88 59 L72 68 Z"/>
-      </svg>
-      <div class="word" aria-label="Lectern"><span style="--i:0">L</span><span style="--i:1">e</span><span style="--i:2">c</span><span style="--i:3">t</span><span style="--i:4">e</span><span style="--i:5">r</span><span style="--i:6">n</span></div>
-      <div class="tag">vídeos · livros · quadrinhos</div>
-    </div>
-    <div class="bar"><i></i></div>
+    <div class="lamp"></div>
+    <svg viewBox="0 0 320 200" fill="none">
+      <defs>
+        <linearGradient id="sp-sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+        <linearGradient id="sp-sw"><stop offset="0" stop-color="#FFD9A0" stop-opacity="0"/><stop offset=".5" stop-color="#FFD9A0"/><stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/></linearGradient>
+        <pattern id="sp-ht" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.3" fill="#F2A900"/></pattern>
+        <clipPath id="sp-c"><rect x="-150" y="0" width="300" height="7" rx="2.5"/></clipPath>
+      </defs>
+      <g transform="translate(160 176)"><g class="bd"><rect x="-146" y="7" width="292" height="16" fill="url(#sp-sh)"/><rect x="-150" y="0" width="300" height="7" rx="2.5" fill="#272B38"/><rect x="-148" y="0" width="296" height="1.2" fill="#fff" opacity=".14"/><g clip-path="url(#sp-c)"><rect class="sw" x="-45" y="0" width="90" height="7" fill="url(#sp-sw)"/></g></g></g>
+        <g transform="translate(14 176)"><g class="s" style="--i:0;--r:-6deg"><rect y="-150" width="38" height="150" rx="3" fill="#12606F"/><rect x="5" y="-142" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="11.4" y="-142" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="17.8" y="-142" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="24.200000000000003" y="-142" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="30.6" y="-142" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="5" y="-14" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="11.4" y="-14" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="17.8" y="-14" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="24.200000000000003" y="-14" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="30.6" y="-14" width="3.4" height="3.4" rx="1" fill="#0A3F4D"/><rect x="4" y="-134" width="30" height="22" rx="2" fill="#FFD9A0"/><path d="M4 -118q7-6 15 0t15 0v6H4z" fill="#1C7C8C"/><path class="l" transform="translate(10.5 -70)" d="M2 0V24H15" stroke="#F6F1E4"/></g></g>
+        <g transform="translate(55 176)"><g class="s" style="--i:1;--r:5deg"><rect y="-128" width="46" height="128" rx="3" fill="#E8482F"/><path d="M15.3 -128V0M30.7 -128V0" stroke="#8E1F14" stroke-width="1.6"/><circle cx="7.7" cy="-116" r="3.6" fill="#FFE2C4"/><circle cx="23.0" cy="-116" r="3.6" fill="#FFE2C4"/><circle cx="38.3" cy="-116" r="3.6" fill="#FFE2C4"/><path class="l" transform="translate(14.5 -70)" d="M15 0H2V24H15M2 12H12" stroke="#FFE2C4"/></g></g>
+        <g transform="translate(104 176)"><g class="s" style="--i:2;--r:-4deg"><rect y="-164" width="26" height="164" rx="1.5" fill="#FFD23F"/><rect y="-164" width="26" height="164" rx="1.5" fill="url(#sp-ht)"/><path d="M13 -156l3 7 7-3-3 7 7 3-7 3 3 7-7-3-3 7-3-7-7 3 3-7-7-3 7-3-3-7 7 3z" fill="#fff" stroke="#1A1330" stroke-width="1.6" stroke-linejoin="round"/><rect x="2" y="-74" width="22" height="32" rx="2" fill="#FFD23F"/><path class="l" transform="translate(4.5 -70)" d="M15 4.6A8.5 12 0 1 0 15 19.4" stroke="#1A1330"/></g></g>
+        <g transform="translate(133 176)"><g class="s" style="--i:3;--r:6deg"><rect y="-118" width="30" height="118" rx="3" fill="#F3EBDD"/><path d="M0 -107h30M0 -102h30M0 -13h30" stroke="#7A2230" stroke-width="1.5" opacity=".35"/><path class="l" transform="translate(6.5 -70)" d="M1 0H15M8 0V24" stroke="#7A2230"/></g></g>
+        <g transform="translate(166 176)"><g class="s" style="--i:4;--r:-5deg"><rect y="-144" width="42" height="144" rx="3" fill="#5E77C9"/><path d="M5 -140v-9M11.4 -140v-9M17.8 -140v-9M24.200000000000003 -140v-9M30.6 -140v-9M37 -140v-9" stroke="#C5CBFF" stroke-width="2.2" stroke-linecap="round"/><path d="M6 -126h30M6 -119h30M6 -112h20M6 -22h30M6 -15h22" stroke="#F6F1E4" stroke-width="1.4" opacity=".4"/><path class="l" transform="translate(12.5 -70)" d="M15 0H2V24H15M2 12H12" stroke="#F6F1E4"/></g></g>
+        <g transform="translate(211 176)"><g class="s" style="--i:5;--r:4deg"><rect y="-136" width="32" height="136" rx="3" fill="#2F7A5B"/><path d="M0 -125h32M0 -120h32M0 -13h32" stroke="#FFF3D1" stroke-width="1.5" opacity=".35"/><path class="l" transform="translate(7.5 -70)" d="M2 24V0H9A6.5 6.5 0 0 1 9 13H2M9 13L15 24" stroke="#FFF3D1"/></g></g>
+        <g transform="translate(266 176)"><g class="s" style="--i:6;--r:0deg"><g class="lean"><rect y="-146" width="40" height="146" rx="3" fill="#2A1A05"/><rect x="5" y="-112" width="30" height="98" rx="2" fill="#E9A23B"/><circle cx="20" cy="-129" r="9" fill="#E9A23B"/><circle cx="20" cy="-129" r="3.4" fill="#2A1A05"/><path d="M5 -9h30" stroke="#E9A23B" stroke-width="2"/><path class="l" transform="translate(11.5 -70)" d="M2 24V0L14 24V0" stroke="#2A1A05"/></g></g></g>
+    </svg>
   </div>
 
   <script type="module" src="/src/main.js"></script>

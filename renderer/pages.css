@@ -156,3 +156,31 @@
   .nav { padding-top: 18px; overflow-y: auto; } .nav .promo { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after, .set-more > summary svg { transition: none; } }
+
+/* ---------- Início como estante: o desenho da abertura (uma prateleira) no destaque e nas fileiras */
+.hello .grad { background: none; -webkit-text-fill-color: currentColor; }
+.dh-hero { justify-content: space-between; box-shadow: none; border: 1px solid var(--line); }
+.dh-hero::before { content: none; }
+.dh-hero .bg { color: transparent; }
+.dh-hero .bg img { filter: blur(26px) saturate(1.25); transform: scale(1.2); opacity: .8; }
+.dh-body { flex: 1 1 auto; min-width: 0; }
+.dh-eyebrow { font-size: 14px; font-weight: 700; letter-spacing: 0; text-transform: none; color: #F2F3F7; }
+.dh-hero .thin i { background: #F2F3F7; }
+.dh-spines { display: inline-flex; align-items: flex-end; gap: 2px; max-width: 100%; height: 22px; margin: 2px 0 20px; vertical-align: top; }
+.dh-spines i { flex: 0 1 auto; width: var(--w); min-width: 0; height: 14px; border-radius: 1.5px; background: rgba(255,255,255,.26); }
+.dh-spines i.d { background: #F2F3F7; }
+.dh-spines i.n { background: #FFC857; border-radius: 1.5px; transform: translateY(-5px); }
+.dh-stand { position: relative; flex: none; align-self: flex-end; margin: 28px 36px 32px 8px; padding: 0 20px 8px; }
+.dh-stand::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; border-radius: 3px; background: rgba(255,255,255,.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 14px 22px rgba(0,0,0,.4); }
+.dh-poster { position: relative; width: 150px; aspect-ratio: 2 / 3; border-radius: 12px 12px 4px 4px; overflow: hidden; display: grid; place-items: center; font-size: 38px; font-weight: 800; color: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 -6px 40px rgba(0,0,0,.35); }
+.dh-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dh-ribbon { position: absolute; top: 0; right: 14%; z-index: 1; width: 14px; height: 17%; background: #E8482F; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); }
+@media (max-width: 1180px) { .dh-stand { display: none; } }
+/* fileiras: cada cartão traz o seu pedaço de tábua, logo abaixo da capa; juntos formam a prateleira */
+.vrow > :is(.vtile, .wcard, .bcard, .pcard)::before { content: ''; order: 1; flex: none; height: 7px; margin: 0 -8px; background: var(--surface3); box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 10px 16px rgba(0,0,0,.3); }
+.vrow > :first-child::before { border-radius: 3px 0 0 3px; } .vrow > :last-child::before { border-radius: 0 3px 3px 0; } .vrow > :only-child::before { border-radius: 3px; }
+.vrow > :is(.vtile, .wcard, .bcard, .pcard) > :is(b, small) { order: 2; }
+.vrow > :is(.vtile, .wcard, .bcard, .pcard) > b { margin-top: 12px; }
+.vrow :is(.vtile-cover, .wcard-cover, .pcard-cover, .bk-cover) { border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; }
+.vrow { padding-left: 12px; margin-left: -12px; }
+:root[data-theme="light"] .vrow > :is(.vtile, .wcard, .bcard, .pcard)::before { box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 8px 14px rgba(20,24,60,.12); }
