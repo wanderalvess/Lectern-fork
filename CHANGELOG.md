@@ -47,6 +47,13 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.6.4 — 2026-12-22
+- O topo do Início, de Vídeos e da página do canal contava a barra de status duas vezes: sobrava um vão e a capa cobria o botão Voltar.
+- Quadrinhos em PDF abrem com as cores certas; só os livros abrem invertidos no tema escuro.
+- Primeira abertura de canais de filmes e vídeos bem mais rápida: a lista aparece antes das sinopses, e só as mensagens perto dos vídeos são lidas.
+- A sincronização que falha tenta de novo sozinha, e a tela Conta acompanha as sincronizações automáticas.
+- A atualização automática da tela espera o toque terminar.
+
 ### 3.6.3 — 2026-12-22
 - **Segurança**: o leitor de PDF não executa mais código escondido dentro de um arquivo (CVE-2024-4367). Vale para o app e para a versão web; atualize antes de abrir PDFs de canais que você não conhece.
 - **Segurança**: a sessão do Telegram não entra mais no backup do Android. Ao trocar de celular ou reinstalar, é preciso entrar de novo.

@@ -470,10 +470,11 @@ export function openComics({ api, course, t, onClose, resume }) {
     api.setComicPage(course.id, c.id, r.cur, pos, nice(c)).catch(() => {});
   }
 
+  // PDF de livro abre com as cores invertidas no tema escuro (texto claro em fundo escuro); quadrinho abre com as cores dele.
   async function startReader(idx) {
     const c = ctx.comics[idx];
     const saved = ctx.progress[String(c.id)];
-    ctx.reader = { idx, cur: saved ? saved.page : 0, restorePos: saved && saved.pos > 0 ? saved.pos : null, pos: saved && saved.pos > 0 ? saved.pos : 0, src: null, ui: true, fit: 'width', zoom: 1, z: { s: 1, x: 0, y: 0 }, invert: c.format === 'pdf' && prefs.theme === 'dark', loading: true };
+    ctx.reader = { idx, cur: saved ? saved.page : 0, restorePos: saved && saved.pos > 0 ? saved.pos : null, pos: saved && saved.pos > 0 ? saved.pos : 0, src: null, ui: true, fit: 'width', zoom: 1, z: { s: 1, x: 0, y: 0 }, invert: c.format === 'pdf' && prefs.theme === 'dark' && course.reading === 'book', loading: true };
     renderReader();
     try {
       const src = await openIssue(api, course, c, (rec, tot) => { const pct = tot ? Math.floor((rec / tot) * 100) : 0; ctx.reader.pct = pct; const el = document.getElementById('cr-pct'); if (el) el.textContent = pct ? ' ' + pct + '%' : ''; });

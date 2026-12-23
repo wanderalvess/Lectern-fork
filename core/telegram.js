@@ -1,7 +1,7 @@
 const { messageToLesson, messageToComic, messageToNews, messageToAudio, messageToPhoto, cleanTitle } = require('./lessons');
 const { cbrToCbz } = require('./comics-archive');
 const { isIndexText, parseIndex, lessonTag } = require('./course-index');
-const { isMoviePost, parseMoviePost, matchPosts, parseEpisode, episodeTitle, episodeSection, episodeInfo, episodeLabel } = require('./movies');
+const { isMoviePost, parseMoviePost, matchPosts, postRanges, parseEpisode, episodeTitle, episodeSection, episodeInfo, episodeLabel } = require('./movies');
 const { translate } = require('../renderer/i18n');
 
 class Emitter {
@@ -585,14 +585,22 @@ class TelegramService extends Emitter {
     // Títulos/sinopses vêm dos posts de texto do canal: lidos depois da lista, em partes e com ponto salvo (postsMax).
     let postsMax = (cache && cache.postsMax) || 0;
     if (isLib) {
+      if (onPartial && items.length && fresh.length) { try { onPartial(items.map((x) => (x.title ? x : { ...x, title: x.fileName || x.caption || '' }))); } catch {} } // a lista aparece já; as sinopses chegam depois
       const todo = items.filter((l) => l.id > postsMax).sort((a, b) => a.id - b.id);
       for (let i = 0; i < todo.length; i += 1500) {
         if (shouldStop && shouldStop()) throw new Error('CANCELLED');
         const part = todo.slice(i, i + 1500);
         const posts = [];
-        const lo = part[0].id, hi = part[part.length - 1].id;
-        for await (const m of this.client.iterMessages(peer, { limit: 8000, minId: Math.max(0, lo - 5), maxId: hi + 1 })) {
-          if (m && m.message && !(m.media && m.media.document) && isMoviePost(m.message)) posts.push({ id: m.id, text: m.message });
+        const hi = part[part.length - 1].id;
+        // Só o que está perto dos vídeos: com 3 vídeos num canal de milhares de mensagens, ler tudo levava mais de um minuto.
+        const ranges = postRanges(part.map((l) => l.id));
+        for (let k = 0; k < ranges.length; k++) {
+          if (shouldStop && shouldStop()) throw new Error('CANCELLED');
+          if (k >= 20) await sleep(500); // muitos trechos: respeita o ritmo do Telegram
+          const [from, to] = ranges[k];
+          for await (const m of this.client.iterMessages(peer, { limit: Math.min(8000, to - from + 1), minId: from - 1, maxId: to + 1 })) {
+            if (m && m.message && !(m.media && m.media.document) && isMoviePost(m.message)) posts.push({ id: m.id, text: m.message });
+          }
         }
         this._applyMoviePosts(courseId, part, posts);
         postsMax = hi;

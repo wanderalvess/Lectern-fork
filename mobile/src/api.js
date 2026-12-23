@@ -28,6 +28,11 @@ export function createMobileApi() {
   });
   const src = (courseId) => (isPcId(courseId) ? pc : tg);
 
+  // A tela Conta acompanha cada sincronização, inclusive as automáticas.
+  sync.onStatus = (s) => emit({ type: 'sync', sync: s });
+  if (typeof window !== 'undefined') window.addEventListener('online', () => sync.retryNow());
+  if (sync.signedIn && store.data.sync && store.data.sync.error) sync.schedule(); // a última falhou e o app fechou: tenta ao abrir
+
   // Saiu da tela: o Android pode encerrar o app a qualquer momento, então o progresso pendente sobe agora.
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) sync.flush(); });
 

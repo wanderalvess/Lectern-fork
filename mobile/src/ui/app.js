@@ -286,6 +286,19 @@ function startTgLogin() {
 }
 const onQrScreen = () => state.loginVia === 'qr' && state.loginStep === 2 && !state.onboard && !!document.querySelector('.tvq');
 
+// Redesenho pedido por eventos de fundo (contagem dos canais, ao abrir o app): espera o dedo sair da tela, senão o botão tocado
+// é trocado no meio do toque e o clique se perde.
+let touchAt = 0, touching = false;
+for (const k of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(k, () => { touching = k === 'pointerdown'; touchAt = Date.now(); }, { capture: true, passive: true });
+function calmRender() {
+  clearTimeout(state._evT);
+  state._evT = setTimeout(() => {
+    const since = Date.now() - touchAt;
+    if ((touching && since < 3000) || since < 350) return calmRender();
+    render();
+  }, 400);
+}
+
 api.onEvent(async (ev) => {
   // computador da conta: as pastas dele chegaram, mudaram ou ele saiu do ar
   if (ev.type === 'pc-courses' || ev.type === 'pc-state') {
@@ -298,12 +311,20 @@ api.onEvent(async (ev) => {
     if (!state.playerLesson && !state.setup && !state.onboard && !typing && !document.getElementById('m-sheet') && !document.body.classList.contains('cr-open') && document.querySelector('.m-tabs, #l-search')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
     return;
   }
+  if (ev.type === 'sync') {
+    if (!ev.sync.signedIn) return;
+    state.sync = { ...state.sync, ...ev.sync };
+    const when = document.getElementById('sync-when'), msg = document.getElementById('sync-msg'); // só o texto: quem está digitando na Conta não perde nada
+    if (when) when.textContent = syncWhen();
+    if (msg) { msg.className = 'acc-msg'; msg.innerHTML = syncErrHtml(); }
+    return;
+  }
   if (ev.type === 'course-index' || ev.type === 'course-count') {
     const c = state.courses.find((x) => x.id === ev.id);
     if (c) {
       if (ev.type === 'course-index') c.index = ev.ok;
       else c.count = ev.count;
-      if (state.tab === 'home' || state.tab === 'courses' || state.tab === 'libraries') { clearTimeout(state._evT); state._evT = setTimeout(render, 400); }
+      if (state.tab === 'home' || state.tab === 'courses' || state.tab === 'libraries') { calmRender(); }
     }
     return;
   }
@@ -1472,6 +1493,10 @@ async function pcAppLoad() {
 }
 const accSec = () => state.accSec || 'main';
 const accMore = (title, hint, body) => `<details class="acc-more"><summary><span class="m-setting-text"><span class="m-setting-title">${title}</span>${hint ? `<span class="m-setting-hint">${hint}</span>` : ''}</span>${icons.chev()}</summary>${body}</details>`;
+const syncWhen = () => (state.sync.lastSync ? t('m.account.lastSync', { time: agoText(state.sync.lastSync) }) : '');
+// Rede fora do ar ou limite do servidor: o app tenta de novo sozinho, então não mostra o erro cru.
+const SYNC_RETRY = /failed to fetch|network|QUOTA|HTTP (429|5\d\d)/i;
+const syncErrHtml = () => (!state.sync.error ? '' : `<span class="m-err">${esc(SYNC_RETRY.test(state.sync.error) ? t('m.account.syncRetry') : t('m.account.syncErr', { msg: state.sync.error }))}</span>`);
 function renderAccount() {
   const loggedSync = !!(state.sync && state.sync.email);
   const name = (state.me && state.me.name) || 'Telegram';
@@ -1494,8 +1519,8 @@ function renderAccount() {
       <div class="m-sec-label">${t('m.account.syncTitle')}</div>
       <div class="${loggedSync ? 'm-group acc-group' : 'm-box'}">
         ${loggedSync ? `
-          ${settingRow(`<span class="m-dot ok"></span> <span class="acc-mail">${esc(state.sync.email)}</span>`, state.sync.lastSync ? t('m.account.lastSync', { time: agoText(state.sync.lastSync) }) : '', `<button id="btn-sync-now" class="m-btn sm">${t('m.account.syncNow')}</button>`)}
-          <div id="sync-msg" class="acc-msg">${state.sync.error ? `<span class="m-err">${esc(t('m.account.syncErr', { msg: state.sync.error }))}</span>` : ''}</div>
+          ${settingRow(`<span class="m-dot ok"></span> <span class="acc-mail">${esc(state.sync.email)}</span>`, `<span id="sync-when">${esc(syncWhen())}</span>`, `<button id="btn-sync-now" class="m-btn sm">${t('m.account.syncNow')}</button>`)}
+          <div id="sync-msg" class="acc-msg">${syncErrHtml()}</div>
           ${settingRow(t('m.account.summary').replace(/:\s*$/, ''), esc(accSummaryText()), '')}
           ${state.sync.verified ? settingRow(t('m.account.verified'), '', '') : settingRow(t('m.account.unverified'), '', `<button id="btn-verify" class="m-btn secondary sm">${t('m.account.verifySend')}</button>`)}
           ${TV ? '' : `${accMore(t('m.account.phoneLabel'), t('m.account.phoneHelp'), `<div class="acc-inline"><input id="acc-phone" class="m-input" type="tel" inputmode="tel" autocomplete="tel" placeholder="+5511999999999"><button id="btn-save-phone" class="m-btn secondary sm">${t('m.account.phoneSave')}</button><button id="btn-forget-phone" class="m-link">${t('m.account.forgetPhone')}</button></div>`)}
@@ -3110,7 +3135,7 @@ function bindMainEvents() {
         await api.syncSignOut(); state.sync = {}; state.syncExpired = true; render(); return;
       }
       btn.disabled = false; btn.textContent = t('m.account.syncNow');
-      if (msg) { msg.className = 'm-err'; msg.textContent = t('m.account.syncFail', { err: m }); }
+      if (msg) { msg.className = 'm-err'; msg.textContent = SYNC_RETRY.test(m) ? t('m.account.syncRetry') : t('m.account.syncFail', { err: m }); }
       return;
     }
     await loadData();

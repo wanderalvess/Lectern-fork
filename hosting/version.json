@@ -1,13 +1,13 @@
 {
-    "versionCode": 30,
-    "versionName": "3.6.3",
+    "versionCode": 31,
+    "versionName": "3.6.4",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Correções de segurança: o leitor de PDF não executa mais código escondido em arquivos, e o login do Telegram não entra mais no backup do Android. Atualização recomendada.",
+    "notes": "Topo das telas sem vão e botão Voltar livre, quadrinhos em PDF com as cores certas, canais de vídeos abrem bem mais rápido na primeira vez e a sincronização tenta de novo sozinha.",
     "desktop": {
         "version": "1.6.1",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.6.1",
         "notes": "O login do Telegram só é pedido quando a sessão acabou de verdade, e passo a passo para gerar a chave do TMDB em Conta online."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "c7ef8bc90e77a765b51e22d5fcd25fd5cb2f53ab44576687a7c158bd0198feb8"
+    "sha256": "8a167506dd346e1fa42085ee759750d932005f2732a02ad0b566d453dd937de0"
 }

@@ -1608,6 +1608,38 @@ ok('segurança: PDF não executa código (CVE-2024-4367) e o Android não copia 
   assert.ok(/android:allowBackup="false"/.test(read('mobile/android/app/src/main/AndroidManifest.xml')));
 });
 
+ok('canal de vídeos: sinopses lidas só perto dos vídeos, e a lista aparece antes delas', async () => {
+  const { postRanges } = require('../core/movies');
+  assert.deepStrictEqual(postRanges([500, 5000, 5050]), [[400, 500], [4900, 5050]]);
+  assert.deepStrictEqual(postRanges([3]), [[1, 3]]);
+  assert.deepStrictEqual(postRanges([]), []);
+  // canal com 9 mil mensagens e 3 vídeos: antes lia 8 mil mensagens (1 s de espera a cada 100)
+  const vids = [500, 5000, 9000];
+  const video = (id) => ({ id, date: 1, message: '', media: { document: { id, size: 1000, mimeType: 'video/mp4', attributes: [{ className: 'DocumentAttributeVideo', duration: 60 }, { className: 'DocumentAttributeFilename', fileName: id + '.mp4' }] } } });
+  const store = { data: require('../core/storage').createDefaultData({ kinds: { 77: { kind: 'video' } } }), save() {}, getSecret() { return null; } };
+  const tg = new TelegramService({ store, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'lec-')) });
+  tg.dialogs = new Map([['77', { input: {} }]]);
+  let read = 0, partialAt = -1;
+  tg.client = {
+    async *iterMessages(peer, o) {
+      if (o.filter) { for (const id of vids) yield video(id); return; }
+      assert.ok(o.limit <= 3000, 'acima de 3000 a biblioteca espera 1 s por página');
+      for (let id = o.maxId - 1, n = 0; id > o.minId && n < o.limit; id--, n++) { read++; yield vids.includes(id) ? video(id) : { id, message: vids.includes(id + 1) ? MOVIE : 'conversa' }; }
+    },
+    async getMessages() { return []; },
+  };
+  const ls = await tg.getLessons('77', { onPartial: (l) => { if (partialAt < 0 && l.length === 3) partialAt = read; } });
+  assert.strictEqual(partialAt, 0, 'a lista aparece antes de ler as sinopses');
+  assert.ok(read <= 310, 'mensagens lidas: ' + read);
+  assert.deepStrictEqual(ls.map((l) => l.title), ['Missão No Mar Vermelho', 'Missão No Mar Vermelho', 'Missão No Mar Vermelho']);
+});
+
+ok('celular: PDF só abre invertido em canal de livros, e o topo conta a barra de status uma vez', () => {
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  assert.ok(/invert: c\.format === 'pdf' && prefs\.theme === 'dark' && course\.reading === 'book'/.test(read('mobile/src/ui/comics.js')));
+  assert.ok(/\.hh, \.sv-hero, \.m-detail-hero \{ margin-top: calc\(-1 \* var\(--safe-top\)\); \}/.test(read('mobile/src/ui/styles.css')));
+});
+
 ok('downloads: nome seguro para o Windows', () => {
   assert.strictEqual(ML.safeFileName('Aula 1: "Intro"/parte?'), 'Aula 1 Intro parte');
   assert.strictEqual(ML.safeFileName('CON'), 'video');

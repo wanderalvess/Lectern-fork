@@ -4,6 +4,12 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.4', 'Ajustes no celular', [
+      'O topo do Início, de Vídeos e dos canais não deixa mais um vão, e o botão Voltar fica livre.',
+      'Quadrinhos em PDF abrem com as cores certas.',
+      'Canais de filmes e vídeos abrem bem mais rápido na primeira vez.',
+      'Se a sincronização falhar, o app tenta de novo sozinho, e a Conta mostra sempre a situação atual.',
+    ]],
     ['3.6.3', 'Correções de segurança', [
       'O leitor de PDF não executa mais código que venha escondido dentro de um arquivo.',
       'O login do Telegram não entra mais no backup do Android. Ao trocar de celular, entre de novo.',
@@ -72,6 +78,12 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.4', 'Phone fixes', [
+      'The top of Home, Videos and channels no longer leaves a gap, and the Back button is not covered.',
+      'PDF comics open with the right colors.',
+      'Movie and video channels open much faster the first time.',
+      'If syncing fails, the app retries by itself, and Account always shows the current status.',
+    ]],
     ['3.6.3', 'Security fixes', [
       'The PDF reader no longer runs code hidden inside a file.',
       'Your Telegram login is no longer included in Android backups. When you change phones, sign in again.',
@@ -140,6 +152,12 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.4', 'Ajustes en el móvil', [
+      'La parte de arriba de Inicio, Videos y los canales ya no deja un hueco, y el botón Volver queda libre.',
+      'Los cómics en PDF se abren con los colores correctos.',
+      'Los canales de películas y videos se abren mucho más rápido la primera vez.',
+      'Si la sincronización falla, la app lo vuelve a intentar sola, y Cuenta muestra siempre el estado actual.',
+    ]],
     ['3.6.3', 'Correcciones de seguridad', [
       'El lector de PDF ya no ejecuta código escondido dentro de un archivo.',
       'El inicio de sesión de Telegram ya no entra en la copia de seguridad de Android. Al cambiar de móvil, inicia sesión de nuevo.',

@@ -18,6 +18,10 @@ const FS = `https://firestore.googleapis.com/v1/projects/${CONFIG.projectId}/dat
 const SYNC_DELAY = 20 * 1000;       // junta mudanças seguidas
 const SYNC_SPACING = 90 * 1000;     // assistindo, a posição muda sem parar: no máximo uma sincronização a cada 90 s
 const QUOTA_PAUSE = 10 * 60 * 1000; // o Firestore recusou por limite (429): espera, dobrando até 2 h
+const RETRY_FIRST = 30 * 1000;      // falhou (rede, servidor): tenta de novo sozinho, dobrando até 15 min
+const RETRY_MAX = 15 * 60 * 1000;
+// Erros que tentar de novo não resolve: a sessão da conta acabou ou os dados não cabem.
+const NO_RETRY = /STATE_TOO_LARGE|NOT_SIGNED_IN|INVALID_REFRESH_TOKEN|TOKEN_EXPIRED|USER_NOT_FOUND|USER_DISABLED|CREDENTIAL_TOO_OLD/;
 const TV_ABANDONED = 30 * 24 * 3600 * 1000; // TV sem sinal há 30 dias: o documento dela é apagado
 const MAX_JSON = 900 * 1024; // limite de 1 MB por documento do Firestore
 
@@ -82,6 +86,8 @@ class SyncService {
   constructor(store) {
     this.store = store;
     this._timer = null;
+    this._retryT = null; this._fails = 0;
+    this.onStatus = null; // avisa a tela quando uma sincronização termina, com ou sem erro
     this._busy = false;
     this._idToken = null;
     this._expires = 0;
@@ -177,7 +183,7 @@ class SyncService {
   }
 
   signOut() {
-    clearTimeout(this._timer);
+    clearTimeout(this._timer); clearTimeout(this._retryT); this._fails = 0;
     this.store.delSecret('syncRefresh');
     this.store.delSecret('syncUid');
     this.store.delSecret('phone'); // o telefone da conta não fica no aparelho depois de sair
@@ -360,6 +366,7 @@ class SyncService {
     this._busy = true;
     this._lastRun = Date.now();
     clearTimeout(this._timer); this._timer = null; // esta já leva o que estava esperando
+    clearTimeout(this._retryT); this._retryT = null;
     try {
       const remote = await this._fetchRemote();
       const d = this.store.data;
@@ -379,11 +386,13 @@ class SyncService {
       if (rp && !lp) this.store.setSecret('phone', rp);
       else if (lp && lp !== rp) await this._putPhone(lp);
       d.sync = { ...(d.sync || {}), lastSync: now, error: '' };
+      this._fails = 0;
       if (this.store._write) this.store._write(this.store.file, d); else this.store.flush();
     } catch (e) {
       this.store.data.sync = { ...(this.store.data.sync || {}), error: e.message };
+      if (!NO_RETRY.test(e.message)) this._retryLater();
       throw e;
-    } finally { this._busy = false; }
+    } finally { this._busy = false; if (this.onStatus) { try { this.onStatus(this.status()); } catch {} } }
     return this.status();
   }
 
@@ -394,6 +403,16 @@ class SyncService {
     const wait = Math.max(SYNC_DELAY, this._lastRun + SYNC_SPACING - now, this._quotaUntil - now);
     this._timer = setTimeout(() => { this._timer = null; this.sync().catch(() => {}); }, wait);
   }
+  // Falhou: sem isto, só uma mudança nova ou reabrir o app faria tentar de novo.
+  _retryLater() {
+    const wait = Math.max(Math.min(RETRY_FIRST * 2 ** this._fails, RETRY_MAX), this._quotaUntil - Date.now());
+    this._fails++;
+    clearTimeout(this._retryT);
+    this._retryT = setTimeout(() => { this._retryT = null; this.sync().catch(() => {}); }, wait);
+    if (this._retryT && this._retryT.unref) this._retryT.unref();
+  }
+  // A internet voltou: não espera o intervalo.
+  retryNow() { if (this._retryT) this.sync().catch(() => {}); }
   // O app vai fechar ou sair da tela: envia já o que estava esperando.
   async flush() {
     if (!this._timer) return;

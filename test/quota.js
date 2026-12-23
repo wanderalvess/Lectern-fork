@@ -109,5 +109,27 @@ const show = (name, u, max) => { console.log(`${u.r <= max[0] && u.w <= max[1] ?
   status = 200; await run(4 * H, save, 60000);
   assert.strictEqual(data.sync.error, '', 'volta sozinho quando o limite reabre');
   console.log('✓ limite atingido: para de insistir e volta sozinho');
+
+  // rede caiu no meio: tenta de novo sozinho, sem mudança nova, e avisa a tela
+  queue.clear(); s._timer = s._retryT = null;
+  const ok200 = global.fetch, seen = [];
+  s.onStatus = (st) => seen.push(st.error);
+  let calls = 0;
+  global.fetch = async () => { calls++; throw new TypeError('Failed to fetch'); };
+  await s.sync().catch(() => {});
+  assert.strictEqual(data.sync.error, 'Failed to fetch');
+  await run(2 * H);
+  assert.ok(calls >= 5 && calls <= 16, 'espaçado: ' + calls + ' tentativas em 2 h');
+  global.fetch = ok200; await run(16 * 60000);
+  assert.strictEqual(data.sync.error, '', 'recupera sozinho');
+  assert.strictEqual(seen[seen.length - 1], '', 'a tela fica sabendo');
+  assert.strictEqual(s._retryT, null, 'e para de tentar');
+  global.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await s.sync().catch(() => {}); global.fetch = ok200; s.retryNow(); await settle(); await settle();
+  assert.strictEqual(data.sync.error, '', 'internet de volta: sincroniza na hora');
+  data.notes = { 1: { 2: 'x'.repeat(950 * 1024) } };
+  await s.sync().catch(() => {});
+  assert.strictEqual(data.sync.error, 'STATE_TOO_LARGE'); assert.strictEqual(s._retryT, null, 'erro sem solução não fica tentando');
+  console.log(`✓ falha de rede: ${calls} tentativas em 2 h e volta sozinho`);
 })().then(() => realExit(0), (e) => { console.error('✗', e); realExit(1); });
 function realExit(c) { Date.now = realNow; global.setTimeout = realTimeout; global.clearTimeout = realClear; process.exit(c); }

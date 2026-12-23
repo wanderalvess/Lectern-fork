@@ -29,6 +29,19 @@ function parseMoviePost(text) {
   return { title, year, audio, genres, plot };
 }
 
+// Trechos do canal onde pode estar a sinopse de cada vídeo: as mensagens logo antes dele. Vídeos próximos dividem o mesmo
+// trecho; entre vídeos distantes, a conversa no meio não é lida. Devolve [de, até] (ids, inclusive), do mais antigo ao mais novo.
+const POST_WINDOW = 100; // uma página do Telegram
+function postRanges(videoIds, window = POST_WINDOW) {
+  const out = [];
+  for (const id of videoIds.slice().sort((a, b) => a - b)) {
+    const from = Math.max(1, id - window), last = out[out.length - 1];
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], id);
+    else out.push([from, id]);
+  }
+  return out;
+}
+
 // Dado um vídeo, descobre o post que o descreve: o último post de filme anterior a ele
 // que ainda não foi usado por outro vídeo. `posts`: [{id, text}]; `videoIds`: ids de vídeos.
 function matchPosts(posts, videoIds) {
@@ -105,4 +118,4 @@ function episodeInfo(caption, fileName) {
 }
 const episodeLabel = (e) => 'Episódio ' + String(e.episode).padStart(2, '0') + (e.name ? ' · ' + e.name : e.audio ? ' · ' + e.audio : '');
 
-module.exports = { isMoviePost, parseMoviePost, matchPosts, parseEpisode, episodeTitle, episodeSection, episodeInfo, episodeLabel };
+module.exports = { isMoviePost, parseMoviePost, matchPosts, postRanges, parseEpisode, episodeTitle, episodeSection, episodeInfo, episodeLabel };

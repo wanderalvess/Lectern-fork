@@ -1688,3 +1688,8 @@ body:not(.tv) #btn-resume-course svg { flex: none; }
 .pcapp-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .pcapp-link { margin: 0; padding: 0 18px 14px; font-size: 13px; overflow-wrap: anywhere; }
 .pcapp-link a { color: var(--accent); }
+
+/* .m-app já reserva a barra de status. Os topos com imagem sobem para baixo dela e descontam o espaço uma vez só, por dentro
+   (antes contavam duas: sobrava um vão, e a capa do canal cobria o botão Voltar). No navegador --safe-top é 0. */
+.hh, .sv-hero, .m-detail-hero { margin-top: calc(-1 * var(--safe-top)); }
+.m-detail-hero { box-sizing: content-box; padding-top: var(--safe-top); }
