@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['PC 1.7.1', 'Imagens nos livros EPUB', [
+      'Imagens e fórmulas que sumiam em alguns livros EPUB voltam a aparecer.',
+    ]],
     ['PC 1.7.0', 'Vídeos, Leitura e uso sem internet', [
       'Nova aba Vídeos: destaque para continuar, fileiras por tipo e filtros. Meus cursos fica só com cursos.',
       'Canais de filmes viram uma grade de cartazes, com as versões do mesmo título juntas. Séries e animes têm página própria, com temporadas.',
@@ -62,6 +65,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['PC 1.7.1', 'Pictures in EPUB books', [
+      'Pictures and formulas that went missing in some EPUB books show up again.',
+    ]],
     ['PC 1.7.0', 'Videos, Reading and offline use', [
       'New Videos tab: pick up where you left off, rows by type and filters. My courses now shows only courses.',
       'Movie channels become a poster grid, with versions of the same title together. Series and anime have their own page, with seasons.',
@@ -120,6 +126,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['PC 1.7.1', 'Imágenes en los libros EPUB', [
+      'Las imágenes y fórmulas que desaparecían en algunos libros EPUB vuelven a mostrarse.',
+    ]],
     ['PC 1.7.0', 'Videos, Lectura y uso sin internet', [
       'Nueva pestaña Videos: sigue donde lo dejaste, filas por tipo y filtros. Mis cursos muestra solo cursos.',
       'Los canales de películas se ven como una cuadrícula de carteles, con las versiones del mismo título juntas. Las series y el anime tienen página propia, con temporadas.',

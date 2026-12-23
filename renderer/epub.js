@@ -3,7 +3,7 @@
 // para o leitor aplicar fonte, tamanho e tema do app. Mesma lógica do celular (mobile/src/ui/book.js),
 // com as imagens em data: porque a página não aceita blob:.
 
-const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml' };
 const mimeOf = (name) => IMG_MIME[(String(name).split('.').pop() || '').toLowerCase()] || 'image/jpeg';
 
 function bytesToDataUrl(u8, mime) {
@@ -24,6 +24,12 @@ function epubPath(baseDir, href) {
   const out = [];
   for (const seg of (baseDir + h).split('/')) { if (seg === '..') out.pop(); else if (seg && seg !== '.') out.push(seg); }
   return out.join('/');
+}
+
+// Fórmula (MathML) vira o texto dela.
+function mathText(m) {
+  m.querySelectorAll('annotation, annotation-xml').forEach((n) => n.remove());
+  return (m.getAttribute('alttext') || m.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
 async function openEpub(bytes) {
@@ -80,6 +86,9 @@ async function openEpub(bytes) {
       const h = im.getAttribute('href') || im.getAttribute('xlink:href'), svg = im.closest('svg');
       if (h && svg) { const img = doc.createElement('img'); img.setAttribute('src', h); svg.replaceWith(img); }
     }
+    // <picture> dá lugar à <img> de dentro, e a fórmula ao texto dela: sem isto sumiriam do livro
+    for (const p of [...doc.querySelectorAll('picture')]) { const img = p.querySelector('img'); if (img) p.replaceWith(img); }
+    for (const m of [...doc.querySelectorAll('math')]) m.replaceWith(doc.createTextNode(mathText(m)));
     doc.querySelectorAll(EPUB_DROP).forEach((n) => n.remove());
     // Nada do livro pode acionar ou imitar a tela do app, nem buscar nada fora do próprio arquivo:
     // só ficam os atributos da lista (EPUB_ATTRS), a imagem de dentro do livro e o link entre capítulos.

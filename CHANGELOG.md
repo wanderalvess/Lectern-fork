@@ -5,6 +5,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.7.1 — 2026-12-23
+- Livros EPUB: imagens dentro de `<picture>`, imagens SVG e fórmulas (MathML, em texto) não somem mais.
+
 ### 1.7.0 — 2026-12-23
 - **Segurança**: livro EPUB não consegue mais travar o app nem carregar arquivos de fora; as portas abertas na rede local (vídeo para a TV, vídeos do PC no celular) param de responder a quem erra a chave várias vezes; a busca de TVs só fala com aparelhos da própria rede; o app instalado não aceita modo de depuração nem pedidos de câmera, microfone ou localização; o botão Atualizar só abre a página oficial; dados vindos da conta são filtrados antes de entrar no app.
 - **Aba Vídeos**: destaque com Continuar, fileiras por tipo (filmes, séries, anime, vídeos, esportes) e filtros. "Meus cursos" fica só com cursos.

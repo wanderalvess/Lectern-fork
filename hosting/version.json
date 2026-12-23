@@ -4,10 +4,10 @@
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
     "notes": "Mais segurança nos livros, nas atualizações e no que o app recebe de fora, e rever uma aula ou marcar como concluída não perde mais o Assistido.",
     "desktop": {
-        "version": "1.7.0",
-        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.0",
-        "notes": "Abas Vídeos e Leitura, leitor novo, abertura sem internet, Bibliotecas e Conta reorganizadas, controle da TV com o Lectern, entrada por QR code e atualização por dentro do app.",
-        "sha256": "a9a16c1db680fa7be670b1ea6a9e2cea0a6f048b755531a34d1670765df6160f"
+        "version": "1.7.1",
+        "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.1",
+        "notes": "Imagens e fórmulas que sumiam em alguns livros EPUB voltam a aparecer.",
+        "sha256": "0216cd3cfdefb39feafb3106c6bf4a8bedd657db02c27493da6dc5fbda0c74c3"
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
     "sha256": "3ebbb7098e2282298edb7dc93cceb958e733786ff6813f5a2b5363e1ca7d7c70"

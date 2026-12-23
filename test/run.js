@@ -2328,3 +2328,12 @@ ok('celular: reassistir ou marcar à mão não perde o "Assistido"', async () =>
   assert.strictEqual(keep({ done: false }, progressPatch(160, 165, false)).done, false, 'desmarcada à mão no fim');
   assert.ok(!progressPatch(0, 0).done);
 });
+
+ok('livros EPUB: <picture> e fórmulas são trocados antes da limpeza, nos dois apps', () => {
+  for (const p of ['renderer/epub.js', 'mobile/src/ui/book.js']) {
+    const s = fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+    const drop = s.search(/querySelectorAll\((EPUB_)?DROP\)/);
+    for (const tag of ['picture', 'math', 'svg image']) { const at = s.indexOf("doc.querySelectorAll('" + tag + "')"); assert.ok(at > 0 && at < drop, p + ': ' + tag); }
+    assert.ok(/svg: 'image\/svg\+xml'/.test(s), p);
+  }
+});
