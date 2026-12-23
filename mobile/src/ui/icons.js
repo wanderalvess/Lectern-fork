@@ -30,6 +30,8 @@ export const icons = {
   info: (s = 20) => svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/>', s),
   close: (s = 20) => svg('<path d="M6 6l12 12M18 6L6 18"/>', s),
   back: () => svg('<path d="M15 18l-6-6 6-6"/>'),
+  // a marca do Lectern (a prateleira do ícone)
+  mark: (size = 28) => `<svg class="lx-mark" width="${size}" height="${size}" viewBox="20 22 70 66" aria-hidden="true"><rect x="24" y="36" width="13" height="40" rx="2.5" fill="#2A93A8"/><rect x="38.5" y="27" width="18" height="49" rx="2.5" fill="#FFD23F"/><path d="M43.5 43.5v14l11-7z" fill="#1A1330"/><rect x="58" y="39" width="12" height="37" rx="2.5" fill="#E8482F"/><rect x="77" y="38" width="10.5" height="38" rx="2.5" fill="#F3EBDD" transform="rotate(-12 77 76)"/><rect x="20" y="76" width="70" height="6" rx="2" fill="#5A6078"/></svg>`,
   play: (size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
   pause: (size = 28) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
   rotate: () => svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 8a9 9 0 0 1 3-4M21 16a9 9 0 0 1-3 4"/><polyline points="3 3 3 8 8 8"/><polyline points="21 21 21 16 16 16"/>', 20),

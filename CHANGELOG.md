@@ -5,6 +5,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Desktop (Windows)
 
+### 1.7.3 — 2026-12-23
+- O Lectern ganhou um ícone novo, a prateleira da abertura.
+
 ### 1.7.2 — 2026-12-23
 - Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.
 - No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.
@@ -77,6 +80,9 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 - Primeira versão do instalador para Windows.
 
 ## Celular (Android)
+
+### 3.6.7 — 2026-12-23
+- O Lectern ganhou um ícone novo, a prateleira da abertura.
 
 ### 3.6.6 — 2026-12-23
 - Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.

@@ -22,7 +22,7 @@ body.tv .m-input.tv-focus { border-color: var(--accent); }
 
 /* ---- menu lateral ---- */
 body.tv .m-tabs { top: 0; bottom: 0; left: 0; right: auto; width: var(--tv-nav); height: auto; padding: 34px 16px; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 10px; border-top: 0; border-right: 1px solid var(--border); background: var(--bar); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-body.tv .m-rail-mark { display: block; width: 56px; height: 56px; margin: 6px 0 26px 12px; border-radius: 16px; color: var(--on-accent); background: var(--ds-grad-brand); display: grid; place-items: center; }
+body.tv .m-rail-mark { display: block; width: 56px; height: 56px; margin: 6px 0 26px 12px; border-radius: 16px; color: var(--on-accent); background: #171A24; border: 1px solid rgba(255,255,255,.14); display: grid; place-items: center; }
 body.tv .m-rail-mark svg { width: 36px; height: 36px; }
 body.tv .m-tab { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 14px; height: 60px; margin: 0; padding: 0 16px; border-radius: 14px; font-size: 19px; font-weight: 600; color: var(--text-soft); }
 body.tv .m-tab svg { width: 26px; height: 26px; transform: none; }

@@ -184,3 +184,10 @@
 .vrow :is(.vtile-cover, .wcard-cover, .pcard-cover, .bk-cover) { border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; }
 .vrow { padding-left: 12px; margin-left: -12px; }
 :root[data-theme="light"] .vrow > :is(.vtile, .wcard, .bcard, .pcard)::before { box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 8px 14px rgba(20,24,60,.12); }
+
+/* A marca (prateleira): o desenho tem as próprias cores; a regra geral de svg (contorno) não vale aqui */
+.brand-mark { background: #171A24; box-shadow: none; border: 1px solid rgba(255,255,255,.14); }
+.brand-mark svg.lx-mark { width: 26px; height: 26px; stroke: none; fill: initial; }
+.logo.big { display: flex; align-items: center; gap: 10px; }
+.logo.big::first-letter { color: inherit; }
+.logo svg.lx-mark { width: 34px; height: 34px; stroke: none; fill: initial; }

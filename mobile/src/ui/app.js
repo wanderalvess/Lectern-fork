@@ -370,7 +370,7 @@ const setupPending = () => !TV && localStorage.getItem('lectern-setup') === 'pen
 // `cls`: 'm-login' nas telas de formulário; `top`: o que vai no canto (idioma ou Voltar).
 const wlShell = ({ cls = '', top = '', play = false, body }) => `
     <div class="m-app no-tabs m-page wl ${cls}">
-      <header class="wl-top"><div class="wl-brand"><span class="m-login-mark">${icons.play(18)}</span>Lectern</div>${top}</header>
+      <header class="wl-top"><div class="wl-brand"><span class="m-login-mark">${icons.mark(28)}</span>Lectern</div>${top}</header>
       <main class="wl-main">
         ${welcomeArt(state.lang, play)}
         <div class="wl-text">${body}</div>
@@ -638,7 +638,7 @@ function renderTvQr() {
   root.innerHTML = `
     <div class="m-app no-tabs tvq">
       <div class="tvq-left">
-        <div class="tvq-brand"><div class="m-login-mark">${icons.play(26)}</div>Lectern</div>
+        <div class="tvq-brand"><div class="m-login-mark">${icons.mark(42)}</div>Lectern</div>
         <h1>${t('m.tv.qrT')}</h1>
         <ol class="tvq-steps"><li>${t('m.tv.qr1')}</li><li>${t('m.tv.qr2')}</li><li>${t('m.tv.qr3')}</li></ol>
         <p class="tvq-alt">${t('m.tv.qrTg')}</p>
@@ -818,7 +818,7 @@ function renderTabs() {
   ];
   return `
     <nav class="m-tabs">
-      <span class="m-rail-mark" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M60 44 C50 38 36 38 26 42 V86 C36 82 50 82 60 88 Z" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="M60 44 C70 38 84 38 94 42 V86 C84 82 70 82 60 88 Z" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="M72 52 L88 61 L72 70 Z" fill="currentColor"/></svg></span>
+      <span class="m-rail-mark" aria-hidden="true">${icons.mark(40)}</span>
       ${items.map(([id, icon, label]) => `
         <button class="m-tab ${state.tab === id ? 'active' : ''}" data-tab="${id}">
           <i class="m-tab-ic">${icon}</i><span>${label}</span>
@@ -1031,7 +1031,7 @@ function renderHome() {
   const onShelf = (items, fn) => (TV ? shelf(items, fn) : `<div class="hm-shelf">${shelf(items, fn)}</div>`); // as capas ficam em pé numa prateleira
   const top = `
       <div class="m-topbar">
-        <span class="m-mark${state._markShown ? '' : ' draw'}" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><rect class="mk-ring" x="8" y="8" width="104" height="104" rx="30"/><path class="mk-pg" d="M60 44 C50 38 36 38 26 42 V86 C36 82 50 82 60 88 Z"/><path class="mk-pg r" d="M60 44 C70 38 84 38 94 42 V86 C84 82 70 82 60 88 Z"/><path class="mk-play" d="M72 52 L88 61 L72 70 Z"/></svg></span>
+        <span class="m-mark${state._markShown ? '' : ' draw'}" aria-hidden="true">${icons.mark(34)}</span>
         <div class="m-greet"><small>${firstName ? greet + ',' : 'Lectern'}</small><b>${esc(firstName || greet)}</b></div>
         ${state.streak >= 1 ? `<div class="m-streak" title="${esc(streakText)}" aria-label="${esc(streakText)}">🔥 ${state.streak}</div>` : ''}
         ${courses.length ? `<button class="m-avatar-btn m-ghost" id="btn-h-search" aria-label="${t('m.home.search')}">${icons.search()}</button>` : ''}

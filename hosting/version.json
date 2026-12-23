@@ -1,14 +1,14 @@
 {
-  "versionCode": 33,
-  "versionName": "3.6.6",
+  "versionCode": 34,
+  "versionName": "3.6.7",
   "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-  "notes": "Abertura e Início novos, e na TV a tela um pouco menor e a busca que não fecha mais o teclado.",
+  "notes": "Ícone novo: a prateleira da abertura.",
   "desktop": {
-    "version": "1.7.2",
-    "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.2",
-    "notes": "Abertura nova e Início com as capas em prateleiras.",
-    "sha256": "8023fa6187e033bcc64a4d8592810f6a5b9ba6ff2b194b73a6204ea250797acf"
+    "version": "1.7.3",
+    "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.7.3",
+    "notes": "Ícone novo: a prateleira da abertura.",
+    "sha256": "cc1f384458a834e6fa27b0df8f5226f18caa7689917573369eb996900433061f"
   },
   "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-  "sha256": "79e5d03fef422ed31fb8dbf02cfffd449b6c5b39826328767d80410d04888149"
+  "sha256": "fc2c7d75dcdde8e84819d36a11a732892d02257c9b2d845f7e4391f774d16d2a"
 }

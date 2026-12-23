@@ -4,6 +4,9 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.7', 'Ícone novo', [
+      'O Lectern ganhou um ícone novo, a prateleira da abertura.',
+    ]],
     ['3.6.6', 'Abertura e Início novos', [
       'Abertura nova: uma prateleira com filme, série, gibi, livro, aula e fita formando o nome do Lectern.',
       'No Início, o progresso aparece em tracinhos, um por aula, e as capas ficam em prateleiras.',
@@ -91,6 +94,9 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.7', 'New icon', [
+      'Lectern has a new icon, the shelf from the opening.',
+    ]],
     ['3.6.6', 'New opening and Home', [
       'New opening: a shelf with a film, series, comic, book, lesson and tape spelling Lectern.',
       'On Home, progress shows as small marks, one per lesson, and covers stand on shelves.',
@@ -178,6 +184,9 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.7', 'Nuevo icono', [
+      'Lectern tiene un icono nuevo, el estante de la apertura.',
+    ]],
     ['3.6.6', 'Nueva apertura e Inicio', [
       'Nueva apertura: un estante con película, serie, cómic, libro, clase y cinta que forman el nombre Lectern.',
       'En Inicio, el progreso aparece en pequeñas marcas, una por clase, y las portadas van en estantes.',

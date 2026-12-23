@@ -1726,3 +1726,8 @@ body:has(#splash:not(.out)) .hh-spines i { animation-play-state: paused; }
 .m-page .hm-shelf + .m-sec-head { margin-top: 34px; }
 @media (max-width: 899px) { .home-kind + .home-kind .m-sec-head { margin-top: 34px; } }
 @media (prefers-reduced-motion: reduce) { .m-app.enter .hh-spines i, .m-app.enter .hh-poster { animation: none; } }
+
+/* A marca (prateleira) sobre o mesmo fundo do ícone do app */
+.m-mark, .hh .m-mark, .m-login-mark, .m-rail-mark, body.tv .m-rail-mark { background: #171A24; border: 1px solid rgba(255,255,255,.14); box-shadow: none; }
+.m-mark svg, .m-rail-mark svg, body.tv .m-rail-mark svg { width: 82%; height: 82%; }
+.m-login-mark svg { width: 78%; height: 78%; }
