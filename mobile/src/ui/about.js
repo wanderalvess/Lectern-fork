@@ -4,6 +4,10 @@
 // Mais nova primeiro. Cada versão: [título curto, ...itens].
 const NOTES = {
   pt: [
+    ['3.6.3', 'Correções de segurança', [
+      'O leitor de PDF não executa mais código que venha escondido dentro de um arquivo.',
+      'O login do Telegram não entra mais no backup do Android. Ao trocar de celular, entre de novo.',
+    ]],
     ['3.6.2', 'Lectern para computador', [
       'Em Conta > Sobre, baixe o Lectern para Windows ou copie o link para abrir no computador.',
     ]],
@@ -68,6 +72,10 @@ const NOTES = {
     ]],
   ],
   en: [
+    ['3.6.3', 'Security fixes', [
+      'The PDF reader no longer runs code hidden inside a file.',
+      'Your Telegram login is no longer included in Android backups. When you change phones, sign in again.',
+    ]],
     ['3.6.2', 'Lectern for your computer', [
       'In Account > About, download Lectern for Windows or copy the link to open on your computer.',
     ]],
@@ -132,6 +140,10 @@ const NOTES = {
     ]],
   ],
   es: [
+    ['3.6.3', 'Correcciones de seguridad', [
+      'El lector de PDF ya no ejecuta código escondido dentro de un archivo.',
+      'El inicio de sesión de Telegram ya no entra en la copia de seguridad de Android. Al cambiar de móvil, inicia sesión de nuevo.',
+    ]],
     ['3.6.2', 'Lectern para el computador', [
       'En Cuenta > Acerca de, descarga Lectern para Windows o copia el enlace para abrirlo en el computador.',
     ]],

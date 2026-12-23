@@ -47,6 +47,10 @@ As notas de cada versão do celular também aparecem no aviso de atualização d
 
 ## Celular (Android)
 
+### 3.6.3 — 2026-12-22
+- **Segurança**: o leitor de PDF não executa mais código escondido dentro de um arquivo (CVE-2024-4367). Vale para o app e para a versão web; atualize antes de abrir PDFs de canais que você não conhece.
+- **Segurança**: a sessão do Telegram não entra mais no backup do Android. Ao trocar de celular ou reinstalar, é preciso entrar de novo.
+
 ### 3.6.2 — 2026-12-22
 - Em **Conta > Sobre**, download do Lectern para Windows na versão mais recente; no celular, copia o link para abrir no computador.
 

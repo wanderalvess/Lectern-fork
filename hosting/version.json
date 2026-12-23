@@ -1,13 +1,13 @@
 {
-    "versionCode": 29,
-    "versionName": "3.6.2",
+    "versionCode": 30,
+    "versionName": "3.6.3",
     "url": "https://github.com/wanderalvess/Lectern-fork/releases/latest",
-    "notes": "Em Conta > Sobre, download do Lectern para Windows na versão mais recente; no celular, copia o link para abrir no computador.",
+    "notes": "Correções de segurança: o leitor de PDF não executa mais código escondido em arquivos, e o login do Telegram não entra mais no backup do Android. Atualização recomendada.",
     "desktop": {
         "version": "1.6.1",
         "url": "https://github.com/wanderalvess/Lectern-fork/releases/tag/desktop-v1.6.1",
         "notes": "O login do Telegram só é pedido quando a sessão acabou de verdade, e passo a passo para gerar a chave do TMDB em Conta online."
     },
     "apk": "https://github.com/wanderalvess/Lectern-fork/releases/latest/download/Lectern.apk",
-    "sha256": "cec6f428fed1dae258a5dfad80dc129a92b172dc00e5da5d7d0c4342d1e99424"
+    "sha256": "c7ef8bc90e77a765b51e22d5fcd25fd5cb2f53ab44576687a7c158bd0198feb8"
 }

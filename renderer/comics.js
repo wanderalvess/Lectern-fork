@@ -148,7 +148,7 @@ async function openComicIssue(idx) {
       return;
     }
     if (c.format === 'pdf') {
-      const doc = await pdfjsLib.getDocument({ data: bytes, disableFontFace: true }).promise;
+      const doc = await pdfjsLib.getDocument({ data: bytes, disableFontFace: true, isEvalSupported: false }).promise;
       comicCtx.page.pdf = doc;
       comicCtx.page.pages = Array.from({ length: doc.numPages }, (_, i) => i);
       comicCtx.page.cache = new Map();

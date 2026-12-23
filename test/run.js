@@ -1598,6 +1598,16 @@ ok('filmes: ano, idioma e qualidade; filtros e ordenação como no celular', () 
   assert.ok(ML.isFilmKind('movie') && ML.isFilmKind('video') && !ML.isFilmKind('series'));
 });
 
+ok('segurança: PDF não executa código (CVE-2024-4367) e o Android não copia a sessão no backup', () => {
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  for (const p of ['mobile/src/ui/comics.js', 'renderer/comics.js']) {
+    const calls = read(p).match(/getDocument\([^)]*\)/g) || [];
+    assert.ok(calls.length, p);
+    for (const c of calls) assert.ok(/isEvalSupported: false/.test(c), p + ': ' + c);
+  }
+  assert.ok(/android:allowBackup="false"/.test(read('mobile/android/app/src/main/AndroidManifest.xml')));
+});
+
 ok('downloads: nome seguro para o Windows', () => {
   assert.strictEqual(ML.safeFileName('Aula 1: "Intro"/parte?'), 'Aula 1 Intro parte');
   assert.strictEqual(ML.safeFileName('CON'), 'video');

@@ -155,7 +155,8 @@ async function openRar(bytes) {
 async function openPdf(bytes) {
   const pdfjs = await import('pdfjs-dist/build/pdf.js');
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.js?url')).default;
-  const doc = await pdfjs.getDocument({ data: bytes }).promise;
+  // isEvalSupported: false fecha a CVE-2024-4367 (um PDF malicioso executava código no app). Não tirar.
+  const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise;
   return {
     count: doc.numPages,
     pdf: true,
