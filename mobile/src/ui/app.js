@@ -2,6 +2,7 @@ import { SW_BASE } from '../adapters/swbase.js';
 import { mt } from './i18n-mobile.js';
 import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS, cleanName } from './tmdb.js';
 import { icons } from './icons.js';
+import { coverArt, coverTint } from './covers.js';
 import { welcomeArt, welcomeStart } from './welcome.js';
 import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
@@ -12,7 +13,7 @@ import { cacheSize, cacheClear, cacheByCourse, cacheClearCourse, fmtBytes } from
 import { mcSize, mcCount, mcClear, mcLimitMb, mcSetLimitMb, LIMITS } from './media-cache.js';
 import { feedSavedSize, feedClearSaved } from './feed-store.js';
 import { dlLocal, dlVerify, dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
-import { getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
+import { onWifi, getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { App as CapApp } from '@capacitor/app';
 import { pipSupported, pipSetState, pipEnter } from '../adapters/pip.js';
@@ -26,6 +27,7 @@ import { qrSvg } from './qr.js';
 import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
 import { tvName, estimatePos } from './tv-remote.js';
 import { progressPatch } from './progress.js';
+import { bindLessonThumbs, lessonThumb } from './lesson-thumbs.js';
 import { startTvHost, createRemoteClient, tvIdentity } from './remote.js';
 
 // Imagem 1x1 transparente: sem ela o WebView desenha um "play" preto gigante e esticado antes do 1º quadro.
@@ -471,7 +473,7 @@ function setupLibraryHtml() {
   const sumText = [['video', 'm.su.nVideo'], ['reading', 'm.su.nReading'], ['explore', 'm.su.nExplore'], ['none', 'm.su.nNone']].filter(([k]) => sum[k]).map(([k, key]) => t(key, { n: sum[k] })).join(' · ');
   const row = (c, k) => `
         <div class="su-row">
-          <span class="su-av" style="background:${coverBg(c)}">${esc(initialsOf(c.title))}</span>
+          <span class="su-av" style="background:${coverBg(c, k)}">${esc(initialsOf(c.title))}</span>
           <span class="su-name"><b>${esc(c.title)}</b>${c.count ? `<small>${t(countKey({ kind: k }), { n: c.count })}</small>` : ''}</span>
           <button class="m-kindbtn" data-su-kind="${esc(c.id)}" aria-haspopup="dialog" ${su.busy ? 'disabled' : ''}><span>${t(k === 'none' ? 'm.su.choose' : 'm.kind.' + k)}</span>${icons.chev()}</button>
           ${k === 'none' ? '' : `<button class="m-icon-btn lib-hide" data-su-hide="${esc(c.id)}" title="${t('m.lib.hide')}" aria-label="${t('m.lib.hide')}" ${su.busy ? 'disabled' : ''}>${icons.eyeoff()}</button>`}
@@ -855,17 +857,22 @@ document.addEventListener('error', (e) => {
 
 const KINDS = ['course', 'movie', 'series', 'anime', 'video', 'sports', 'comic'];
 
-// Capa sem imagem: degradê estável (pelo título) com as iniciais, em vez de um bloco cinza liso.
+// Capa sem imagem: um desenho pelo tipo e pelo título (covers.js). Na TV fica o degradê com as iniciais, mais leve para ela.
 function hueOf(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
-function coverBg(c) { const h = hueOf(c.title || c.id); return `linear-gradient(155deg, hsl(${h} 52% 36%), hsl(${(h + 42) % 360} 58% 14%))`; }
+function coverBg(c, as) { // `as`: tipo ainda não confirmado (Montar sua biblioteca)
+  if (!TV) { const k = as || selKind(c); return coverArt(c.title || c.id, k === 'none' ? c.kind || 'course' : k); }
+  const h = hueOf(c.title || c.id); return `linear-gradient(155deg, hsl(${h} 52% 36%), hsl(${(h + 42) % 360} 58% 14%))`;
+}
+const heroBg = (c) => TV ? coverBg(c) : coverTint(c.title || c.id);
 function initialsOf(title) {
+  if (!TV) return ''; // o desenho da capa dispensa as iniciais
   const w = String(title || '?').replace(/^[#\d.\s\-_|]+/, '').split(/\s+/).filter(Boolean);
   return (((w[0] || '?')[0] || '?') + ((w[1] || '')[0] || '')).toUpperCase();
 }
 // Na TV (1 GB de memória) as capas dos cartões usam a foto pequena do canal e só carregam quando aparecem.
 const TV_IMG = TV ? ' loading="lazy" decoding="async"' : '';
-function coverInner(c, big = true) {
-  return `<div class="m-cover-fallback" style="background:${coverBg(c)}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, big)}" alt="" data-cover="1"${TV_IMG}>`;
+function coverInner(c, big = true, bg = coverBg(c)) {
+  return `<div class="m-cover-fallback" style="background:${bg}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, big)}" alt="" data-cover="1"${TV_IMG}>`;
 }
 
 // ---- Prateleiras ----
@@ -1049,7 +1056,7 @@ function renderHome() {
 
   const heroHtml = lastCourse ? `
     <section class="hh">
-      <div class="hh-bg" style="background:${coverBg(lastCourse)}"><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"></div>
+      <div class="hh-bg" style="background:${heroBg(lastCourse)}"><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"></div>
       <div class="hh-shade"></div>
       <div class="hh-inner">${top}
         <div class="hh-main">
@@ -1168,8 +1175,7 @@ function renderCourses() {
     const started = vids.filter((c) => courseStarted(c.id) && coursePct(c.id) < 100);
     const done = vids.filter((c) => coursePct(c.id) >= 100);
     const favs = vids.filter((c) => isFav('c:' + c.id));
-    return `
-    <div class="sv-page">
+    const tvHero = () => `
       <section class="sv-hero" style="background:${coverBg(hero)}">
         <img class="sv-hero-bg" src="${avatarUrl(hero.id, true)}" alt="" data-cover="1">
         <div class="sv-hero-shade"></div>
@@ -1185,9 +1191,31 @@ function renderCourses() {
           </div>
         </div>
         <div class="m-prog-bar"><div class="m-prog-fill" style="width:${hp}%"></div></div>
-      </section>
+      </section>`;
+    return `
+    <div class="sv-page">
+      ${TV ? tvHero() : `<section class="hh">
+        <div class="hh-bg" style="background:${heroBg(hero)}"><img src="${avatarUrl(hero.id, true)}" alt="" data-cover="1"></div>
+        <div class="hh-shade"></div>
+        <div class="hh-inner">
+          <div class="sv-hero-top">${chips}<button class="sv-round" id="sv-search" aria-label="${t('m.courses.search')}">${icons.search()}</button></div>
+          <div class="hh-main">
+            <div class="hh-text">
+              <div class="hh-eyebrow"><b>${t('m.kind.' + kindOf(hero))}</b>${hc.total ? `<span>${t(countKey(hero), { n: hc.total })}</span>` : ''}</div>
+              <h1 class="hh-title" data-open-course="${esc(hero.id)}">${esc(hero.title)}</h1>
+              <p class="hh-sub">${hp > 0 ? t(heroSubKey(hero), { done: hc.done, total: hc.total, pct: hp }) : t('m.sv.notStarted')}</p>
+              ${heroProgress(hc.done, hc.total, hp)}
+              <div class="hh-actions">
+                <button class="hh-play" data-open-course="${esc(hero.id)}">${icons.play(20)}<span>${hp > 0 ? t('m.course.continue') : t('m.sv.play')}</span></button>
+                ${favBtn('c:' + hero.id)}
+              </div>
+            </div>
+            <div class="hh-stand" aria-hidden="true"><div class="hh-poster" data-open-course="${esc(hero.id)}" style="background:${coverBg(hero)}"><img src="${avatarUrl(hero.id, true)}" alt="" data-cover="1">${hp > 0 ? '<i class="hh-ribbon"></i>' : ''}</div></div>
+          </div>
+        </div>
+      </section>`}
       <div class="sv-rows">
-        ${svRow(t('m.sv.continue'), started, wideHtml)}
+        ${svRow(t('m.sv.continue'), TV ? started : started.filter((c) => c.id !== hero.id), wideHtml)}
         ${videoKindsPresent().map((k) => svRow(t('m.kind.' + k), TV ? vids.filter((c) => kindOf(c) === k) : vids.filter((c) => kindOf(c) === k).slice(0, 20), posterHtml, k)).join('')}
         ${svRow(t('m.courses.favs'), favs, posterHtml)}
         ${svRow(t('m.sv.done'), done, posterHtml)}
@@ -1250,12 +1278,12 @@ function selKind(c) {
 }
 
 // ---- Leitura como biblioteca: "Lendo agora" no topo e uma prateleira por canal com o que você leu/favoritou ----
+const readKind = (c) => (c && c.reading === 'book' ? 'book' : 'comic');
 function lbBook(l, cls) {
   const c = state.courses.find((x) => x.id === l.courseId) || { id: l.courseId, title: l.title };
-  const h = hueOf(l.title);
   return `<button class="lb-book ${cls || ''}" data-resume-comic="${esc(l.courseId)}|${esc(l.id)}" data-rtitle="${esc(l.title)}" aria-label="${esc(l.title)}">
-      <span class="lb-cover" data-rcover="${esc(l.courseId + ':' + l.id)}" style="background:linear-gradient(160deg,hsl(${h} 45% 40%),hsl(${(h + 30) % 360} 50% 14%))">
-        ${l.page != null ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: (l.page || 0) + 1 }))}</i>` : ''}<b>${esc(l.title)}</b>
+      <span class="lb-cover" data-rcover="${esc(l.courseId + ':' + l.id)}" style="background:${coverArt(l.title, readKind(c))}">
+        ${l.page != null ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: (l.page || 0) + 1 }))}</i>` : ''}
       </span>
       <span class="lb-board" aria-hidden="true"></span>
       <span class="lb-label">${esc(l.title)}</span>
@@ -1295,7 +1323,7 @@ function renderReading() {
       ${all.length ? `<input id="r-search" class="m-input" placeholder="${t('m.reading.search')}" value="${esc(state.readingQuery)}">` : ''}
       ${now ? `
         <section class="lb-now" data-resume-comic="${esc(now.courseId)}|${esc(now.id)}" data-rtitle="${esc(now.title)}">
-          <span class="lb-cover lb-now-cover" data-rcover="${esc(now.courseId + ':' + now.id)}" style="background:linear-gradient(160deg,hsl(${hueOf(now.title)} 45% 40%),hsl(${(hueOf(now.title) + 30) % 360} 50% 14%))"><b>${esc(now.title)}</b></span>
+          <span class="lb-cover lb-now-cover" data-rcover="${esc(now.courseId + ':' + now.id)}" style="background:${coverArt(now.title, readKind(nowC))}"></span>
           <div class="lb-now-body">
             <div class="lb-eyebrow">${t('m.lb.now')}${nowC ? ' · ' + esc(nowC.title) : ''}</div>
             <h2 class="lb-now-title">${esc(now.title)}</h2>
@@ -1345,12 +1373,13 @@ function renderLibraries() {
     .filter((c) => (!q || c.title.toLowerCase().includes(q)) && matchKind(c))
     .sort((x, y) => (isShown(y) - isShown(x)) || x.title.localeCompare(y.title));
   const hiddenN = all.filter((c) => c.hidden).length;
+  const noKindN = all.filter((c) => !c.hidden && selKind(c) === 'none').length; // "Não mostrar": também não aparecem no app
   const chipDefs = [['all', t('m.lib.all'), all.length], ...[...(all.some((c) => c.hasIndex) ? ['course'] : []), 'movie', 'series', 'anime', 'video', 'sports', 'comic', 'book', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio'].map((k) => [k, t('m.kind.' + k), all.filter((c) => !c.hidden && selKind(c) === k).length]), ['hidden', t('m.lib.hiddenF'), hiddenN]].filter(([k, , n]) => k === 'all' || n > 0);
   return `
     <div class="m-page">
       <h1 class="m-title">${t('m.nav.libraries')}</h1>
       <p class="m-muted">${t('m.lib.help')}</p>
-      <div class="lib-sum">${t('m.lib.summary', { n: all.length, v: all.length - hiddenN, h: hiddenN })}</div>
+      <div class="lib-sum">${t('m.lib.summary', { n: all.length, v: all.length - hiddenN - noKindN, h: hiddenN })}${noKindN ? ' · ' + t('m.lib.noKind', { n: noKindN }) : ''}</div>
       <input id="lib-search" class="m-input" placeholder="${t('m.lib.search')}" value="${esc(state.libQuery)}">
       <div class="m-chips lib-chips">${chipDefs.map(([k, label, n]) => `<button class="m-chip ${f === k ? 'active' : ''}" data-lib-kind="${k}">${esc(label)}<span class="lib-n">${n}</span></button>`).join('')}</div>
       <div class="m-chan-list lib-grid">
@@ -1994,8 +2023,18 @@ function tvfGrow(grid, el) {
   tvfEnrich();
 }
 
+// Miniaturas do Telegram: fora da TV (pouca memória) e só em canal do Telegram. No celular espera o Wi-Fi, como as fotos;
+// na web o navegador quase nunca diz o tipo da rede, então só não baixa com economia de dados ou rede móvel declarada.
+const lessonThumbsOn = (c) => !TV && !isPc(c.id);
+const thumbNet = async () => {
+  if (window.Capacitor?.isNativePlatform?.()) return onWifi();
+  const n = navigator.connection;
+  return !(n && (n.saveData || n.type === 'cellular'));
+};
+
 function renderCourseDetail() {
   const c = state.activeCourse;
+  const lt = lessonThumbsOn(c);
   const sections = [...new Set(state.lessons.map((l) => l.section).filter(Boolean))];
   const isFilm = c.kind === 'movie' || c.kind === 'video';
   const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -2047,7 +2086,7 @@ function renderCourseDetail() {
     <div class="m-app no-tabs">
       <div class="m-detail-hero" data-course="${esc(String(c.id))}">
         <button class="m-back-btn" id="btn-back-course" aria-label="${t('m.back')}">${icons.back()}</button>
-        ${coverInner(c)}
+        ${coverInner(c, true, heroBg(c))}
         ${favBtn('c:' + c.id)}
       </div>
       <div class="m-page">
@@ -2097,10 +2136,11 @@ function renderCourseDetail() {
             const lp = p && p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0;
             return `
               <div class="m-lesson${cur ? ' current' : ''}${p?.done ? ' seen' : ''}" data-play-lesson="${l.id}">
-                <div class="m-lesson-thumb">
+                <div class="m-lesson-thumb${lessonThumb(c.id, l.id) ? ' has' : ''}"${lt && !(ti && ti.p) ? ` data-ltc="${esc(c.id)}" data-lti="${esc(l.id)}"` : ''}${ti && ti.p || TV ? '' : ` style="background:${coverTint(c.title || c.id)}"`}>
+                  ${lessonThumb(c.id, l.id) && !(ti && ti.p) ? `<img class="m-lt" src="${lessonThumb(c.id, l.id)}" alt="">` : ''}
                   ${isFilm ? '' : `<span class="sd-n">${epN}</span>`}
                   ${ti && ti.p ? `<img class="m-poster" loading="lazy" src="https://image.tmdb.org/t/p/w154${ti.p}" alt="">` : icons.play(22)}
-                  <div class="m-prog-bar"><div class="m-prog-fill" style="width:${p?.done ? 100 : lp}%"></div></div>
+                  ${p?.done || lp ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${p?.done ? 100 : lp}%"></div></div>` : ''}
                 </div>
                 <div class="m-lesson-info">
                   <div class="m-lesson-title">${esc(l.title)}</div>
@@ -2378,6 +2418,9 @@ let playerDetach = null;
 let playerTimer = null; // gravação periódica do progresso do player aberto
 const MEDIA_ERR = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
 
+const UP_NEXT_S = 15; // segundos antes do fim em que o aviso "A seguir" aparece
+let playerKeys = null; // atalhos de teclado do player aberto (computador)
+
 function renderPlayer() {
   if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
   clearInterval(playerTimer); // trocar de vídeo por fora dos botões do player (comando do celular) não deixa o anterior gravando
@@ -2387,11 +2430,14 @@ function renderPlayer() {
   const next = idx >= 0 && idx + 1 < state.lessons.length ? state.lessons[idx + 1] : null;
   // Baixado: toca o arquivo do aparelho (abre na hora, sem internet); senão, o streaming do Telegram.
   const source = playerSource(c, l);
+  const lab = (k) => (TV ? '' : `<span>${t(k)}</span>`); // nome da ação: aparece no menu ⋯ do celular
+  const listName = c.kind === 'movie' ? t('m.kind.movie') : tk(c, 'm.player.list');
+  const canFs = !TV && !window.Capacitor?.isNativePlatform?.() && !!document.fullscreenEnabled;
 
   root.innerHTML = `
     <div class="m-player">
       <video id="m-video" poster="${BLANK_POSTER}" playsinline autoplay ${dlLocal(c.id, l.id) ? 'data-cellular-ack="1"' : ''}></video>
-      <div class="m-player-loading first" id="p-loading" role="status" aria-live="polite">
+      <div class="m-player-loading first" id="p-loading"${TV ? '' : ` style="--art:${heroBg(c)}"`} role="status" aria-live="polite">
         <div class="m-spinner" aria-hidden="true"></div>
         <div id="p-loading-text">${t('m.player.loading')}</div>
         <button class="m-chip hidden" id="p-retry">${t('m.player.retry')}</button>
@@ -2404,31 +2450,45 @@ function renderPlayer() {
             <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.title)}</div>
             <div class="m-muted p-sub">${esc(c.title)}</div>
           </div>
-          <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           ${!TV ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
           ${TV ? '' : `<button class="m-icon-btn p-morebtn" id="p-morebtn" aria-label="${t('m.player.more')}" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`}
           <div class="${TV ? 'p-more-tv' : 'p-more'}" id="p-more">
-            ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
-            <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
+            ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}${lab('m.player.pip')}</button>` : ''}
+            <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}${lab('m.player.rotate')}</button>
+            <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}">${icons.fill()}${lab('m.player.fill')}</button>
             ${TV ? `<button class="m-icon-btn" id="p-fav" aria-label="${t('m.fav.toggle')}">${FAV_ICON}</button>` : ''}
-            <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
-            <button class="m-icon-btn" id="p-notes" aria-label="${t('m.notes.title') || ''}">${icons.note()}</button>
+            <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}${lab('m.player.markDone')}</button>
+            <button class="m-icon-btn" id="p-notes" aria-label="${t('m.notes.title') || ''}">${icons.note()}${lab('m.notes.title')}</button>
           </div>
-          <button class="m-chip" id="p-rate">1x</button>
+          ${TV ? '<button class="m-chip" id="p-rate">1x</button>' : ''}
         </div>
         <div class="m-player-center">
-          <button class="m-icon-btn" id="p-rew">${icons.rew10()}</button>
-          <button class="m-player-play" id="p-play">${icons.pause(28)}</button>
-          <button class="m-icon-btn" id="p-fwd">${icons.fwd10()}</button>
+          <button class="m-icon-btn" id="p-rew" aria-label="${t('m.player.rew')}">${icons.rew10()}</button>
+          <button class="m-player-play" id="p-play" aria-label="${t('m.player.play')}">${icons.pause(28)}</button>
+          <button class="m-icon-btn" id="p-fwd" aria-label="${t('m.player.fwd')}">${icons.fwd10()}</button>
         </div>
-        <div>
+        ${TV ? '' : `<div class="p-bottom">
+          <div class="p-seekrow">
+            <span id="p-time">0:00</span>
+            <div class="p-track"><output id="p-tip"></output><input id="p-seek" class="m-seek" type="range" min="0" max="100" step="0.01" value="0" aria-label="${t('m.player.seek')}" style="--played:0%;--buf:0%"></div>
+            <span id="p-left"></span>
+          </div>
+          <div class="p-bar">
+            <div class="p-vol"><button class="p-act" id="p-mute" aria-label="${t('m.player.mute')}">${icons.vol()}</button><input id="p-volume" type="range" min="0" max="1" step="0.05" aria-label="${t('m.player.mute')}"></div>
+            <button class="p-act" id="p-rate" aria-haspopup="true" aria-label="${t('m.player.speed')}">${icons.speed()}<span id="p-rate-l"></span></button>
+            ${state.lessons.length > 1 ? `<button class="p-act" id="p-list">${icons.list()}<span>${listName}</span></button>` : ''}
+            ${next ? `<button class="p-act" id="p-next" title="${esc(next.title)}">${icons.next()}<span>${c.kind === 'movie' ? t('m.player.nextOne') : tk(c, 'm.player.nextUp')}</span></button>` : ''}
+            ${canFs ? `<button class="p-act" id="p-fs">${icons.full()}<span>${t('m.player.full')}</span></button>` : ''}
+          </div>
+        </div>`}
+        ${TV ? `<div>
           <input id="p-seek" class="m-seek" type="range" min="0" max="100" step="0.01" value="0" style="--played:0%;--buf:0%">
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-soft)">
+          <div class="p-foot">
             <span id="p-time">0:00 / 0:00</span>
             <span id="p-buf-info"></span>
-            ${next ? `<button class="m-link" id="p-next" style="padding:0;min-height:auto">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}
+            <span class="p-foot-r">${state.lessons.length > 1 ? `<button class="m-link" id="p-list">${listName}</button>` : ''}${next ? `<button class="m-link" id="p-next">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}</span>
           </div>
-        </div>
+        </div>` : ''}
       </div>
     </div>
   `;
@@ -2437,6 +2497,7 @@ function renderPlayer() {
   const ui = document.getElementById('m-p-ui');
   const seek = document.getElementById('p-seek');
   const timeEl = document.getElementById('p-time');
+  const leftEl = document.getElementById('p-left');
   const playBtn = document.getElementById('p-play');
   const saved = state.progress[c.id]?.[l.id];
   const startAt = saved?.pos && !saved.done ? saved.pos : 0;
@@ -2530,16 +2591,18 @@ function renderPlayer() {
     const cur = video.currentTime;
     let end = cur;
     for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= cur + 0.5 && video.buffered.end(i) >= end) end = video.buffered.end(i);
-    seek.style.setProperty('--played', (cur / d) * 100 + '%');
+    if (TV || !seeking) seek.style.setProperty('--played', (cur / d) * 100 + '%');
     seek.style.setProperty('--buf', (end / d) * 100 + '%');
-    bufInfo.textContent = end - cur > 1 ? `${t('m.player.buffered')} ${fmtTime(end)}` : '';
+    if (bufInfo) bufInfo.textContent = end - cur > 1 ? `${t('m.player.buffered')} ${fmtTime(end)}` : '';
   };
   video.addEventListener('progress', paintSeek);
   video.ontimeupdate = () => {
     if (!video.duration) return;
     if (!seeking) seek.value = (video.currentTime / video.duration) * 100;
-    timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    if (TV) timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    else if (!seeking) paintTime(video.currentTime);
     paintSeek();
+    upNext();
     // perto do fim, já aquece o começo do próximo episódio para a troca ser quase instantânea
     if (next && !warmedNext && video.duration - video.currentTime < Math.min(120, video.duration * 0.15)) {
       warmedNext = true;
@@ -2549,16 +2612,19 @@ function renderPlayer() {
   let warmedNext = false;
   let seeking = false;
   seek.addEventListener('pointerdown', () => { seeking = true; });
-  seek.addEventListener('pointerup', () => { seeking = false; });
+  if (TV) seek.addEventListener('pointerup', () => { seeking = false; });
+  const paintTime = (at) => { timeEl.textContent = fmtTime(at); leftEl.textContent = '-' + fmtTime(Math.max(0, video.duration - at)); };
   // Controles somem sozinhos 3 s depois de começar (e ao tocar fora dos botões); tocar no vídeo os traz de volta.
   let hideT = null;
   // Com o menu ⋯ aberto os controles ficam na tela; esconder (toque no vídeo) fecha o menu.
-  const moreOpen = () => !!document.getElementById('p-more')?.classList.contains('open');
+  const moreOpen = () => !!document.getElementById('p-more')?.classList.contains('open') || !!document.querySelector('.p-pop, .p-panel') || (!TV && seeking);
   const closeMore = () => { document.getElementById('p-more')?.classList.remove('open'); document.getElementById('p-morebtn')?.setAttribute('aria-expanded', 'false'); };
   const autoHide = () => { if (!moreOpen()) ui.classList.add('hidden'); };
   const showUi = () => { ui.classList.remove('hidden'); clearTimeout(hideT); if (!video.paused) hideT = setTimeout(autoHide, 3000); };
   video.addEventListener('playing', () => { clearTimeout(hideT); hideT = setTimeout(autoHide, 3000); });
   video.addEventListener('pause', () => { clearTimeout(hideT); ui.classList.remove('hidden'); });
+  const syncIcon = () => { playBtn.innerHTML = video.paused ? icons.play(28) : icons.pause(28); };
+  ['play', 'pause', 'loadeddata'].forEach((ev) => video.addEventListener(ev, syncIcon));
   // TV: depois de pausar, o navegador da LG (com Media Source) às vezes retoma sozinho ao reencher o buffer.
   // Pausa vale até alguém chamar play() de propósito; um "play" que não veio de nós é desfeito.
   if (TV) {
@@ -2585,7 +2651,7 @@ function renderPlayer() {
     // início: se o navegador não der o play automático quando o vídeo fica pronto, o app dá
     video.addEventListener('canplay', () => { if (video.paused && !wantPaused && video.currentTime < 1 && !video.ended) realPlay().catch(() => {}); });
   }
-  ui.addEventListener('click', (e) => { if (e.target === ui) tapVideo(e); else showUi(); });
+  ui.addEventListener('click', (e) => { if (e.target === ui || e.target.classList.contains('m-player-center')) tapVideo(e); else showUi(); });
   ui.addEventListener('input', showUi);
   const toast = (text) => { const h = document.createElement('div'); h.className = 'p-toast'; h.textContent = text; document.querySelector('.m-player').appendChild(h); setTimeout(() => h.remove(), 1800); };
   const favKey = 'l:' + c.id + ':' + l.id;
@@ -2626,9 +2692,29 @@ function renderPlayer() {
     box.querySelector('#pe-replay').onclick = () => { box.remove(); video.currentTime = 0; video.play().catch(() => {}); };
     box.querySelector('#pe-back').onclick = () => document.getElementById('p-back').click();
   };
+  // "A seguir": nos últimos segundos mostra o que vem e deixa cancelar (como nos streamings).
+  let upOff = false;
+  const goTo = (x) => { saveProg(); clearInterval(timer); state.playerLesson = x; renderPlayer(); };
+  const upNext = () => {
+    if (!video.isConnected) return; // aviso de tempo atrasado, depois de sair
+    const left = Math.ceil((video.duration - video.currentTime) / (video.playbackRate || 1));
+    let box = document.getElementById('p-up');
+    if (!next || upOff || state.settings.autoNext === false || video.duration < 60 || left > UP_NEXT_S || left < 1) { if (box) box.remove(); return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'p-up'; box.className = 'p-up';
+      box.innerHTML = `<small></small><b>${esc(next.title)}</b><div><button class="p-up-go">${icons.play(16)} ${t('m.player.upNow')}</button><button class="p-up-no">${t('m.player.upCancel')}</button></div>`;
+      if (TV) box.querySelector('.p-up-go').classList.add('tv-focus'); // vale com os controles escondidos (ver playerKey)
+      playerEl.appendChild(box);
+      box.querySelector('.p-up-go').onclick = () => goTo(next);
+      box.querySelector('.p-up-no').onclick = () => { upOff = true; box.remove(); };
+    }
+    box.firstChild.textContent = t('m.player.upIn', { n: left });
+  };
   video.onended = () => {
+    document.getElementById('p-up')?.remove();
     saveProg();
-    if (next && state.settings.autoNext !== false) {
+    if (next && state.settings.autoNext !== false && !upOff) {
       clearInterval(timer);
       state.playerLesson = next;
       renderPlayer();
@@ -2636,21 +2722,33 @@ function renderPlayer() {
   };
   // toque duplo nas laterais: volta/avança 10 s (com aviso na tela); no centro mostra/esconde os controles
   let lastTap = 0, lastSide = 0;
-  const hint = (side) => {
+  const hint = (side, secs = 10) => {
     let h = document.getElementById('p-hint');
     if (!h) { h = document.createElement('div'); h.id = 'p-hint'; document.querySelector('.m-player').appendChild(h); }
     h.className = 'p-hint ' + (side < 0 ? 'left' : 'right');
-    h.textContent = (side < 0 ? '« 10 s' : '10 s »');
+    h.textContent = (side < 0 ? `« ${secs} s` : `${secs} s »`);
     h.classList.remove('go'); void h.offsetWidth; h.classList.add('go');
   };
+  // Pulos seguidos somam (10, 20, 30 s) e viram uma busca só: cada busca é um pedido novo ao Telegram.
+  let jump = 0, jumpT = null;
+  const skip = (dir) => {
+    if (!video.duration) return;
+    if (jump && Math.sign(jump) !== dir) jump = 0;
+    jump += dir * 10;
+    hint(dir, Math.abs(jump));
+    clearTimeout(jumpT);
+    jumpT = setTimeout(() => { const j = jump; jump = 0; if (video.isConnected) video.currentTime = Math.max(0, Math.min(video.duration - 1, video.currentTime + j)); }, 350);
+  };
+  const toggle = () => { if (video.paused) video.play().catch(() => {}); else video.pause(); };
   const tapVideo = (e) => {
+    if (closeLayer()) return;
+    if (!TV && (e.pointerType ? e.pointerType === 'mouse' : matchMedia('(hover: hover) and (pointer: fine)').matches)) { toggle(); showUi(); return; } // mouse: clique pausa
     const w = video.clientWidth, x = e.clientX - video.getBoundingClientRect().left;
     const side = x < w * 0.33 ? -1 : x > w * 0.67 ? 1 : 0;
     const now = Date.now();
     if (side && now - lastTap < 320 && side === lastSide) {
-      lastTap = 0;
-      video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + side * 10));
-      hint(side);
+      lastTap = now; // o próximo toque do mesmo lado soma mais 10 s
+      skip(side);
       return;
     }
     lastTap = now; lastSide = side;
@@ -2660,23 +2758,63 @@ function renderPlayer() {
 
   playBtn.onclick = (e) => {
     e.stopPropagation();
-    if (video.paused) { video.play(); playBtn.innerHTML = icons.pause(28); }
-    else { video.pause(); playBtn.innerHTML = icons.play(28); }
+    toggle();
   };
-  document.getElementById('p-rew').onclick = (e) => { e.stopPropagation(); video.currentTime = Math.max(0, video.currentTime - 10); };
-  document.getElementById('p-fwd').onclick = (e) => { e.stopPropagation(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); };
-  seek.oninput = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; };
+  document.getElementById('p-rew').onclick = (e) => { e.stopPropagation(); if (TV) video.currentTime = Math.max(0, video.currentTime - 10); else { skip(-1); showUi(); } };
+  document.getElementById('p-fwd').onclick = (e) => { e.stopPropagation(); if (TV) video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); else { skip(1); showUi(); } };
+  const tip = document.getElementById('p-tip');
+  const showTip = (pct) => { tip.textContent = fmtTime((pct / 100) * video.duration); tip.style.left = pct + '%'; tip.classList.add('on'); };
+  if (TV) seek.oninput = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; };
+  else { // arrastar só mostra o tempo; o vídeo pula quando solta
+    seek.oninput = () => {
+      if (!video.duration) return;
+      seeking = true;
+      seek.style.setProperty('--played', seek.value + '%');
+      showTip(Number(seek.value));
+      paintTime((seek.value / 100) * video.duration);
+    };
+    const drop = () => { seeking = false; tip.classList.remove('on'); showUi(); };
+    seek.onchange = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; drop(); };
+    seek.addEventListener('pointerup', () => setTimeout(drop, 0));
+    seek.addEventListener('pointercancel', drop);
+    seek.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || seeking || !video.duration) return;
+      const b = seek.getBoundingClientRect();
+      showTip(Math.max(0, Math.min(100, ((e.clientX - b.left) / b.width) * 100)));
+    });
+    seek.addEventListener('pointerleave', () => { if (!seeking) tip.classList.remove('on'); });
+  }
+
+  // Camadas do player: menu de velocidade e lista. Voltar, Esc ou toque no vídeo fecham antes de sair.
+  const closeLayer = () => {
+    const el = document.querySelector('.m-player .p-pop, .m-player .p-panel');
+    if (el) el.remove(); else if (document.getElementById('p-more')?.classList.contains('open')) closeMore(); else return false;
+    showUi();
+    return true;
+  };
+  state._playerLayer = closeLayer;
 
   // velocidade: lembrada entre aulas
   const rates = [0.75, 1, 1.25, 1.5, 2];
   let rIdx = Math.max(0, rates.indexOf(Number(localStorage.getItem('lectern-rate')) || 1));
   const rateBtn = document.getElementById('p-rate');
-  const applyRate = () => { video.playbackRate = rates[rIdx]; rateBtn.textContent = `${rates[rIdx]}x`; rateBtn.classList.toggle('active', rates[rIdx] !== 1); };
+  const rateText = (v) => `${String(v).replace('.', state.lang === 'en' ? '.' : ',')}x`;
+  const applyRate = () => { video.playbackRate = rates[rIdx]; (document.getElementById('p-rate-l') || rateBtn).textContent = TV ? `${rates[rIdx]}x` : rates[rIdx] === 1 ? t('m.player.speed') : rateText(rates[rIdx]); rateBtn.classList.toggle('active', rates[rIdx] !== 1); };
   video.addEventListener('loadedmetadata', applyRate);
   video.addEventListener('playing', applyRate);
   applyRate();
   rateBtn.onclick = (e) => {
     e.stopPropagation();
+    if (!TV) {
+      if (closeLayer()) return;
+      const pop = document.createElement('div');
+      pop.className = 'p-pop';
+      pop.innerHTML = `<h4>${t('m.player.speed')}</h4><div>${rates.map((v, i) => `<button class="${i === rIdx ? 'on' : ''}" aria-pressed="${i === rIdx}">${rateText(v)}</button>`).join('')}</div>`;
+      playerEl.appendChild(pop);
+      pop.querySelectorAll('button').forEach((b, i) => { b.onclick = () => { rIdx = i; localStorage.setItem('lectern-rate', String(rates[i])); applyRate(); closeLayer(); }; });
+      showUi();
+      return;
+    }
     rIdx = (rIdx + 1) % rates.length;
     localStorage.setItem('lectern-rate', String(rates[rIdx]));
     applyRate();
@@ -2701,6 +2839,10 @@ function renderPlayer() {
     if (mb && mp) mb.onclick = (e) => { e.stopPropagation(); const on = mp.classList.toggle('open'); mb.setAttribute('aria-expanded', on ? 'true' : 'false'); };
   }
 
+  document.getElementById('p-list')?.addEventListener('click', (e) => { e.stopPropagation(); if (!closeLayer()) openPlayerList({ c, l, name: listName, playerEl, goTo, close: closeLayer }); showUi(); });
+  if (!TV) {
+    bindDesktopPlayer({ video, playerEl, ui, showUi, autoHide, toggle, skip, closeLayer, next: next && (() => goTo(next)) });
+  }
   if (next) {
     document.getElementById('p-next').onclick = (e) => {
       e.stopPropagation();
@@ -2723,11 +2865,14 @@ function renderPlayer() {
     if (!(await pipEnter(video))) toast(t('m.player.pipErr'));
   };
   document.getElementById('p-back').onclick = async () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setOrientation(false); // volta ao normal (e ao sensor) ao sair do player
     if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
     pipSetState(false);
     saveProg();
     clearInterval(timer);
+    if (playerKeys) playerKeys();
+    state._playerLayer = null;
     state.playerLesson = null;
     const prog = await api.getProgress();
     state.progress = prog.progress || {};
@@ -2741,13 +2886,10 @@ function renderPlayer() {
     help.className = 'tvp-help';
     help.textContent = t(next ? 'm.tv.playerHelpNext' : 'm.tv.playerHelp');
     ui.appendChild(help);
-    const syncIcon = () => { playBtn.innerHTML = video.paused ? icons.play(28) : icons.pause(28); };
-    video.addEventListener('play', syncIcon);
-    video.addEventListener('pause', syncIcon);
     const nextBtn = document.getElementById('p-next');
     // Foco nos controles, como nos apps de streaming: ▲▼ trocam de linha (voltar · play · barra · próximo), ◀▶ andam
     // entre os botões da linha e só avançam/retrocedem o vídeo quando o foco está na barra de progresso.
-    const pRows = () => [['p-back', 'p-fav', 'p-done', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-next']]
+    const pRows = () => [['p-back', 'p-fav', 'p-done', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-list', 'p-next']]
       .map((r) => r.map((id) => document.getElementById(id)).filter((el) => el && el.offsetParent !== null)).filter((r) => r.length);
     let pFocus = playBtn;
     const pSet = (el) => { pFocus = el || playBtn; ui.querySelectorAll('.tv-focus').forEach((x) => x.classList.remove('tv-focus')); pFocus.classList.add('tv-focus'); };
@@ -2759,7 +2901,7 @@ function renderPlayer() {
         const nr = Math.max(0, Math.min(rows.length - 1, r + (a === 'up' ? -1 : 1)));
         if (nr === r) return;
         const row = rows[nr];
-        pSet(row.includes(playBtn) ? playBtn : row[0]); // linha de cima: cai no Voltar; a do meio: no play
+        pSet([playBtn, nextBtn].find((b) => row.includes(b)) || row[0]); // linha de cima: cai no Voltar; a do meio: no play; a de baixo: no Próximo
       } else {
         const nc = Math.max(0, Math.min(rows[r].length - 1, c + (a === 'left' ? -1 : 1)));
         pSet(rows[r][nc]);
@@ -2795,8 +2937,31 @@ function renderPlayer() {
     tvSet({
       playerKey: (a, e) => {
         if (state.playerLesson !== l) return false;
-        if (a === 'back' || a === 'backspace' || a === 'stop') { commit(); document.getElementById('p-back').click(); return true; }
         const hidden = ui.classList.contains('hidden');
+        const isBack = a === 'back' || a === 'backspace';
+        const list = document.querySelector('.p-panel-list');
+        if (list && (isBack || ['up', 'down', 'left', 'right', 'ok'].includes(a))) { // lista aberta: ▲▼ andam, OK toca, Voltar (ou ◀) fecha
+          const eps = [...list.querySelectorAll('.p-ep')];
+          const at = eps.findIndex((x) => x.classList.contains('tv-focus'));
+          if (isBack || a === 'left') closeLayer();
+          else if (a === 'ok') eps[at]?.click();
+          else if (a !== 'right') {
+            const to = eps[Math.max(0, Math.min(eps.length - 1, at + (a === 'up' ? -1 : 1)))];
+            eps[at]?.classList.remove('tv-focus');
+            to.classList.add('tv-focus');
+            list.scrollTop = to.offsetTop - list.clientHeight / 3;
+          }
+          return true;
+        }
+        const up = document.getElementById('p-up');
+        if (up && hidden && (isBack || ['left', 'right', 'ok'].includes(a))) { // "A seguir" com os controles escondidos: o foco é dele
+          const bs = [up.querySelector('.p-up-go'), up.querySelector('.p-up-no')];
+          if (isBack) bs[1].click();
+          else if (a === 'ok') bs.find((b) => b.classList.contains('tv-focus')).click();
+          else bs.forEach((b, i) => b.classList.toggle('tv-focus', i === (a === 'left' ? 0 : 1)));
+          return true;
+        }
+        if (isBack || a === 'stop') { commit(); document.getElementById('p-back').click(); return true; }
         showUi();
         if (a === 'playpause') { playBtn.click(); return true; }
         if (a === 'play') { video.play().catch(() => {}); return true; }
@@ -2821,6 +2986,76 @@ function renderPlayer() {
       playerKeyUp: (a) => { if (target != null && ['left', 'right', 'rw', 'ff'].includes(a)) commit(); },
     });
   }
+}
+
+// Lista de aulas/episódios por cima do vídeo: troca sem sair do player. Canal enorme: só a vizinhança do atual.
+function openPlayerList({ c, l, name, playerEl, goTo, close }) {
+  const at = Math.max(0, state.lessons.findIndex((x) => x.id === l.id));
+  const from = Math.max(0, at - 60);
+  const prog = state.progress[c.id] || {};
+  let sec = null;
+  const el = document.createElement('div');
+  el.className = 'p-panel';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', name);
+  el.innerHTML = `<header><h3>${name}</h3><button class="m-icon-btn" aria-label="${t('m.back')}">${icons.close()}</button></header><div class="p-panel-list">${state.lessons.slice(from, at + 140).map((x, i) => {
+    const p = prog[x.id], cur = x.id === l.id;
+    const pct = p && p.done ? 100 : p && p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0;
+    const head = x.section && x.section !== sec ? `<h4>${esc(x.section)}</h4>` : '';
+    sec = x.section;
+    return `${head}<button class="p-ep${cur ? ' on' : ''}" data-i="${from + i}"${cur ? ' aria-current="true"' : ''}><i>${cur ? icons.play(14) : from + i + 1}</i><span><b>${esc(x.title)}</b>${x.duration ? `<small>${fmtTime(x.duration)}</small>` : ''}${pct && !(p && p.done) ? `<em style="--v:${pct}%"></em>` : ''}</span>${p && p.done ? icons.check() : ''}</button>`;
+  }).join('')}</div>`;
+  playerEl.appendChild(el);
+  el.querySelector('header button').onclick = close;
+  el.querySelectorAll('.p-ep').forEach((b) => { b.onclick = () => { const x = state.lessons[Number(b.dataset.i)]; if (x.id === l.id) close(); else goTo(x); }; });
+  const box = el.querySelector('.p-panel-list'), on = el.querySelector('.p-ep.on');
+  if (on) { box.scrollTop = on.offsetTop - box.clientHeight / 3; if (TV) on.classList.add('tv-focus'); }
+}
+
+// Mouse e teclado: volume, tela cheia, controles que aparecem ao mover o mouse e atalhos.
+function bindDesktopPlayer({ video, playerEl, ui, showUi, autoHide, toggle, skip, closeLayer, next }) {
+  const vol = document.getElementById('p-volume'), mute = document.getElementById('p-mute'), fs = document.getElementById('p-fs');
+  ui.querySelectorAll('button[aria-label]').forEach((b) => { b.title = b.getAttribute('aria-label'); });
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches; // no toque, o volume é o do aparelho
+  const paintVol = () => { const v = video.muted ? 0 : video.volume; vol.value = v; vol.style.setProperty('--v', v * 100 + '%'); mute.innerHTML = v ? icons.vol() : icons.mute(); };
+  const setVol = (v) => { video.muted = false; video.volume = Math.max(0, Math.min(1, v)); localStorage.setItem('lectern-vol', String(video.volume)); };
+  if (fine) { const sv = Number(localStorage.getItem('lectern-vol') ?? 1); video.volume = sv >= 0 && sv <= 1 ? sv : 1; }
+  video.addEventListener('volumechange', paintVol);
+  paintVol();
+  vol.oninput = () => setVol(Number(vol.value));
+  mute.onclick = () => { if (!video.muted && video.volume === 0) setVol(0.5); else video.muted = !video.muted; };
+  const full = async () => {
+    if (!fs) return;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else { await document.documentElement.requestFullscreen(); if (!fine) setOrientation(true); }
+    } catch {}
+  };
+  const paintFs = () => { if (fs) fs.firstElementChild.outerHTML = document.fullscreenElement ? icons.unfull() : icons.full(); };
+  if (fs) fs.onclick = full;
+  paintFs();
+  playerEl.addEventListener('dblclick', (e) => { if (fine && (e.target === video || e.target === ui)) full(); });
+  playerEl.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showUi(); });
+  playerEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !video.paused) autoHide(); });
+  // depois do clique o botão solta o foco: Espaço volta a pausar em vez de repetir o botão
+  playerEl.addEventListener('click', (e) => { if (e.detail && document.activeElement && playerEl.contains(document.activeElement)) document.activeElement.blur(); });
+
+  if (playerKeys) playerKeys();
+  const onKey = (e) => {
+    if (!playerEl.isConnected) { off(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || document.getElementById('m-sheet') || /^(TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const btn = e.target.closest && e.target.closest('button');
+    if (k === 'Escape') { e.preventDefault(); if (!closeLayer()) document.getElementById('p-back').click(); return; }
+    if (document.getElementById('p-end') || ((k === ' ' || k === 'Enter') && btn)) return; // o botão em foco cuida disso
+    const run = { ' ': toggle, k: toggle, ArrowLeft: () => skip(-1), ArrowRight: () => skip(1), j: () => skip(-1), l: () => skip(1), ArrowUp: () => setVol(video.volume + 0.1), ArrowDown: () => setVol(video.volume - 0.1), m: () => mute.click(), f: full, n: next }[k];
+    if (!run || ((k.startsWith('Arrow')) && document.querySelector('.p-panel, .p-pop') && k !== 'ArrowLeft' && k !== 'ArrowRight')) { if (k === 'Tab') showUi(); return; }
+    e.preventDefault();
+    run(); if (playerEl.isConnected) showUi();
+  };
+  const off = () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', paintFs); playerKeys = null; };
+  window.addEventListener('keydown', onKey);
+  document.addEventListener('fullscreenchange', paintFs);
+  playerKeys = off;
 }
 
 // Troca o conteúdo de `container` sem destruir o campo de texto que está em foco: no Android, focar de novo um
@@ -2896,7 +3131,20 @@ async function checkUpdateNow() {
 }
 function refreshUpdateMsg() { const el = document.getElementById('upd-msg'); if (el) el.textContent = state.updMsg || ''; }
 
+// Rolagem por tela: abrir um canal começa pelo topo; voltar dele (ou do player) devolve a lista onde estava.
+// Na TV quem rola é o foco (tv.js).
+const scrollOf = {};
 function render() {
+  const from = state._screen, y = window.scrollY;
+  const to = state.playerLesson ? 'player' : state.activeCourse ? 'canal:' + state.activeCourse.id : 'aba:' + state.tab;
+  state._screen = to;
+  renderScreen();
+  if (TV || !from || from === to) return;
+  scrollOf[from] = y;
+  const back = !to.startsWith('player') && (from === 'player' || (from.startsWith('canal:') && to.startsWith('aba:')));
+  window.scrollTo(0, back ? scrollOf[to] || 0 : 0);
+}
+function renderScreen() {
   if (remoteHost) remoteHost.changed(); // TV: fechou ou abriu o player
   else if (remoteClient) Promise.resolve().then(remoteBarSync);
   if (state.offline && !state.playerLesson) return renderOffline(); // sem internet: só os baixados
@@ -3257,6 +3505,7 @@ function bindMainEvents() {
 }
 
 function bindCourseDetail() {
+  if (lessonThumbsOn(state.activeCourse)) bindLessonThumbs(root, { api, net: thumbNet, paused: () => !!state.playerLesson || state.offline });
   document.getElementById('btn-back-course').onclick = () => { state.activeCourse = null; state.lessonsQuery = ''; state.lessonsShown = 200; render(); };
   document.querySelectorAll('[data-tvf-cat]').forEach((el) => { el.onclick = () => { state.tvf.cat = el.dataset.tvfCat; state.activeSection = null; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; });
   { const sb = document.getElementById('tvf-sort'); if (sb) sb.onclick = () => { const order = ['new', 'az', 'year', ...(state.hasTmdb ? ['rate'] : [])]; state.tvf.sort = order[(order.indexOf(state.tvf.sort) + 1) % order.length]; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; }
@@ -3321,6 +3570,7 @@ function goBack() {
   const q = (s) => document.querySelector(s);
   if (closeSheet()) return true;
   const press = (s) => { const el = q(s); if (el) { el.click(); return true; } return false; };
+  if (!TV && state.playerLesson && state._playerLayer && state._playerLayer()) return true; // menu ou lista do player
   if (press('#p-back') || press('#cr-close') || press('#cr-series-back') || press('#cr-back')) return true;
   if (state.kindPick) { state.kindPick = null; render(); return true; }
   if (state.tab === 'news' && photosViewerOpen()) { photosViewerClose(); render(); return true; }
