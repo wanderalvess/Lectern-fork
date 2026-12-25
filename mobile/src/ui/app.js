@@ -2474,7 +2474,7 @@ function renderPlayer() {
           <div class="p-foot">
             <span id="p-time">0:00 / 0:00</span>
             <span id="p-buf-info"></span>
-            ${next ? `<button class="m-link" id="p-next">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}
+            <span class="p-foot-r">${state.lessons.length > 1 ? `<button class="m-link" id="p-list">${listName}</button>` : ''}${next ? `<button class="m-link" id="p-next">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}</span>
           </div>
         </div>` : ''}
       </div>
@@ -2590,7 +2590,7 @@ function renderPlayer() {
     if (TV) timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
     else if (!seeking) paintTime(video.currentTime);
     paintSeek();
-    if (!TV) upNext();
+    upNext();
     // perto do fim, já aquece o começo do próximo episódio para a troca ser quase instantânea
     if (next && !warmedNext && video.duration - video.currentTime < Math.min(120, video.duration * 0.15)) {
       warmedNext = true;
@@ -2692,6 +2692,7 @@ function renderPlayer() {
       box = document.createElement('div');
       box.id = 'p-up'; box.className = 'p-up';
       box.innerHTML = `<small></small><b>${esc(next.title)}</b><div><button class="p-up-go">${icons.play(16)} ${t('m.player.upNow')}</button><button class="p-up-no">${t('m.player.upCancel')}</button></div>`;
+      if (TV) box.querySelector('.p-up-go').classList.add('tv-focus'); // vale com os controles escondidos (ver playerKey)
       playerEl.appendChild(box);
       box.querySelector('.p-up-go').onclick = () => goTo(next);
       box.querySelector('.p-up-no').onclick = () => { upOff = true; box.remove(); };
@@ -2826,8 +2827,8 @@ function renderPlayer() {
     if (mb && mp) mb.onclick = (e) => { e.stopPropagation(); const on = mp.classList.toggle('open'); mb.setAttribute('aria-expanded', on ? 'true' : 'false'); };
   }
 
+  document.getElementById('p-list')?.addEventListener('click', (e) => { e.stopPropagation(); if (!closeLayer()) openPlayerList({ c, l, name: listName, playerEl, goTo, close: closeLayer }); showUi(); });
   if (!TV) {
-    document.getElementById('p-list')?.addEventListener('click', (e) => { e.stopPropagation(); if (!closeLayer()) openPlayerList({ c, l, name: listName, playerEl, goTo, close: closeLayer }); showUi(); });
     bindDesktopPlayer({ video, playerEl, ui, showUi, autoHide, toggle, skip, closeLayer, next: next && (() => goTo(next)) });
   }
   if (next) {
@@ -2876,7 +2877,7 @@ function renderPlayer() {
     const nextBtn = document.getElementById('p-next');
     // Foco nos controles, como nos apps de streaming: ▲▼ trocam de linha (voltar · play · barra · próximo), ◀▶ andam
     // entre os botões da linha e só avançam/retrocedem o vídeo quando o foco está na barra de progresso.
-    const pRows = () => [['p-back', 'p-fav', 'p-done', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-next']]
+    const pRows = () => [['p-back', 'p-fav', 'p-done', 'p-rate'], ['p-rew', 'p-play', 'p-fwd'], ['p-seek'], ['p-list', 'p-next']]
       .map((r) => r.map((id) => document.getElementById(id)).filter((el) => el && el.offsetParent !== null)).filter((r) => r.length);
     let pFocus = playBtn;
     const pSet = (el) => { pFocus = el || playBtn; ui.querySelectorAll('.tv-focus').forEach((x) => x.classList.remove('tv-focus')); pFocus.classList.add('tv-focus'); };
@@ -2888,7 +2889,7 @@ function renderPlayer() {
         const nr = Math.max(0, Math.min(rows.length - 1, r + (a === 'up' ? -1 : 1)));
         if (nr === r) return;
         const row = rows[nr];
-        pSet(row.includes(playBtn) ? playBtn : row[0]); // linha de cima: cai no Voltar; a do meio: no play
+        pSet([playBtn, nextBtn].find((b) => row.includes(b)) || row[0]); // linha de cima: cai no Voltar; a do meio: no play; a de baixo: no Próximo
       } else {
         const nc = Math.max(0, Math.min(rows[r].length - 1, c + (a === 'left' ? -1 : 1)));
         pSet(rows[r][nc]);
@@ -2924,8 +2925,31 @@ function renderPlayer() {
     tvSet({
       playerKey: (a, e) => {
         if (state.playerLesson !== l) return false;
-        if (a === 'back' || a === 'backspace' || a === 'stop') { commit(); document.getElementById('p-back').click(); return true; }
         const hidden = ui.classList.contains('hidden');
+        const isBack = a === 'back' || a === 'backspace';
+        const list = document.querySelector('.p-panel-list');
+        if (list && (isBack || ['up', 'down', 'left', 'right', 'ok'].includes(a))) { // lista aberta: ▲▼ andam, OK toca, Voltar (ou ◀) fecha
+          const eps = [...list.querySelectorAll('.p-ep')];
+          const at = eps.findIndex((x) => x.classList.contains('tv-focus'));
+          if (isBack || a === 'left') closeLayer();
+          else if (a === 'ok') eps[at]?.click();
+          else if (a !== 'right') {
+            const to = eps[Math.max(0, Math.min(eps.length - 1, at + (a === 'up' ? -1 : 1)))];
+            eps[at]?.classList.remove('tv-focus');
+            to.classList.add('tv-focus');
+            list.scrollTop = to.offsetTop - list.clientHeight / 3;
+          }
+          return true;
+        }
+        const up = document.getElementById('p-up');
+        if (up && hidden && (isBack || ['left', 'right', 'ok'].includes(a))) { // "A seguir" com os controles escondidos: o foco é dele
+          const bs = [up.querySelector('.p-up-go'), up.querySelector('.p-up-no')];
+          if (isBack) bs[1].click();
+          else if (a === 'ok') bs.find((b) => b.classList.contains('tv-focus')).click();
+          else bs.forEach((b, i) => b.classList.toggle('tv-focus', i === (a === 'left' ? 0 : 1)));
+          return true;
+        }
+        if (isBack || a === 'stop') { commit(); document.getElementById('p-back').click(); return true; }
         showUi();
         if (a === 'playpause') { playBtn.click(); return true; }
         if (a === 'play') { video.play().catch(() => {}); return true; }
@@ -2972,7 +2996,7 @@ function openPlayerList({ c, l, name, playerEl, goTo, close }) {
   el.querySelector('header button').onclick = close;
   el.querySelectorAll('.p-ep').forEach((b) => { b.onclick = () => { const x = state.lessons[Number(b.dataset.i)]; if (x.id === l.id) close(); else goTo(x); }; });
   const box = el.querySelector('.p-panel-list'), on = el.querySelector('.p-ep.on');
-  if (on) box.scrollTop = on.offsetTop - box.clientHeight / 3;
+  if (on) { box.scrollTop = on.offsetTop - box.clientHeight / 3; if (TV) on.classList.add('tv-focus'); }
 }
 
 // Mouse e teclado: volume, tela cheia, controles que aparecem ao mover o mouse e atalhos.
