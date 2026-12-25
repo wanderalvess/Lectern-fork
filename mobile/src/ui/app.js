@@ -2,6 +2,7 @@ import { SW_BASE } from '../adapters/swbase.js';
 import { mt } from './i18n-mobile.js';
 import { tmdbInfo, tmdbGenres, enrich, showName, loadTv, CERTS, cleanName } from './tmdb.js';
 import { icons } from './icons.js';
+import { coverArt, coverTint } from './covers.js';
 import { welcomeArt, welcomeStart } from './welcome.js';
 import { openComics } from './comics.js';
 import { newsHtml, newsBind, newsLoad, newsClose, newsTop, newsState, ago } from './news.js';
@@ -471,7 +472,7 @@ function setupLibraryHtml() {
   const sumText = [['video', 'm.su.nVideo'], ['reading', 'm.su.nReading'], ['explore', 'm.su.nExplore'], ['none', 'm.su.nNone']].filter(([k]) => sum[k]).map(([k, key]) => t(key, { n: sum[k] })).join(' · ');
   const row = (c, k) => `
         <div class="su-row">
-          <span class="su-av" style="background:${coverBg(c)}">${esc(initialsOf(c.title))}</span>
+          <span class="su-av" style="background:${coverBg(c, k)}">${esc(initialsOf(c.title))}</span>
           <span class="su-name"><b>${esc(c.title)}</b>${c.count ? `<small>${t(countKey({ kind: k }), { n: c.count })}</small>` : ''}</span>
           <button class="m-kindbtn" data-su-kind="${esc(c.id)}" aria-haspopup="dialog" ${su.busy ? 'disabled' : ''}><span>${t(k === 'none' ? 'm.su.choose' : 'm.kind.' + k)}</span>${icons.chev()}</button>
           ${k === 'none' ? '' : `<button class="m-icon-btn lib-hide" data-su-hide="${esc(c.id)}" title="${t('m.lib.hide')}" aria-label="${t('m.lib.hide')}" ${su.busy ? 'disabled' : ''}>${icons.eyeoff()}</button>`}
@@ -855,17 +856,22 @@ document.addEventListener('error', (e) => {
 
 const KINDS = ['course', 'movie', 'series', 'anime', 'video', 'sports', 'comic'];
 
-// Capa sem imagem: degradê estável (pelo título) com as iniciais, em vez de um bloco cinza liso.
+// Capa sem imagem: um desenho pelo tipo e pelo título (covers.js). Na TV fica o degradê com as iniciais, mais leve para ela.
 function hueOf(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
-function coverBg(c) { const h = hueOf(c.title || c.id); return `linear-gradient(155deg, hsl(${h} 52% 36%), hsl(${(h + 42) % 360} 58% 14%))`; }
+function coverBg(c, as) { // `as`: tipo ainda não confirmado (Montar sua biblioteca)
+  if (!TV) { const k = as || selKind(c); return coverArt(c.title || c.id, k === 'none' ? c.kind || 'course' : k); }
+  const h = hueOf(c.title || c.id); return `linear-gradient(155deg, hsl(${h} 52% 36%), hsl(${(h + 42) % 360} 58% 14%))`;
+}
+const heroBg = (c) => TV ? coverBg(c) : coverTint(c.title || c.id);
 function initialsOf(title) {
+  if (!TV) return ''; // o desenho da capa dispensa as iniciais
   const w = String(title || '?').replace(/^[#\d.\s\-_|]+/, '').split(/\s+/).filter(Boolean);
   return (((w[0] || '?')[0] || '?') + ((w[1] || '')[0] || '')).toUpperCase();
 }
 // Na TV (1 GB de memória) as capas dos cartões usam a foto pequena do canal e só carregam quando aparecem.
 const TV_IMG = TV ? ' loading="lazy" decoding="async"' : '';
-function coverInner(c, big = true) {
-  return `<div class="m-cover-fallback" style="background:${coverBg(c)}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, big)}" alt="" data-cover="1"${TV_IMG}>`;
+function coverInner(c, big = true, bg = coverBg(c)) {
+  return `<div class="m-cover-fallback" style="background:${bg}"><span>${esc(initialsOf(c.title))}</span></div><img src="${avatarUrl(c.id, big)}" alt="" data-cover="1"${TV_IMG}>`;
 }
 
 // ---- Prateleiras ----
@@ -1049,7 +1055,7 @@ function renderHome() {
 
   const heroHtml = lastCourse ? `
     <section class="hh">
-      <div class="hh-bg" style="background:${coverBg(lastCourse)}"><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"></div>
+      <div class="hh-bg" style="background:${heroBg(lastCourse)}"><img src="${avatarUrl(lastCourse.id, true)}" alt="" data-cover="1"></div>
       <div class="hh-shade"></div>
       <div class="hh-inner">${top}
         <div class="hh-main">
@@ -1168,8 +1174,7 @@ function renderCourses() {
     const started = vids.filter((c) => courseStarted(c.id) && coursePct(c.id) < 100);
     const done = vids.filter((c) => coursePct(c.id) >= 100);
     const favs = vids.filter((c) => isFav('c:' + c.id));
-    return `
-    <div class="sv-page">
+    const tvHero = () => `
       <section class="sv-hero" style="background:${coverBg(hero)}">
         <img class="sv-hero-bg" src="${avatarUrl(hero.id, true)}" alt="" data-cover="1">
         <div class="sv-hero-shade"></div>
@@ -1185,9 +1190,31 @@ function renderCourses() {
           </div>
         </div>
         <div class="m-prog-bar"><div class="m-prog-fill" style="width:${hp}%"></div></div>
-      </section>
+      </section>`;
+    return `
+    <div class="sv-page">
+      ${TV ? tvHero() : `<section class="hh">
+        <div class="hh-bg" style="background:${heroBg(hero)}"><img src="${avatarUrl(hero.id, true)}" alt="" data-cover="1"></div>
+        <div class="hh-shade"></div>
+        <div class="hh-inner">
+          <div class="sv-hero-top">${chips}<button class="sv-round" id="sv-search" aria-label="${t('m.courses.search')}">${icons.search()}</button></div>
+          <div class="hh-main">
+            <div class="hh-text">
+              <div class="hh-eyebrow"><b>${t('m.kind.' + kindOf(hero))}</b>${hc.total ? `<span>${t(countKey(hero), { n: hc.total })}</span>` : ''}</div>
+              <h1 class="hh-title" data-open-course="${esc(hero.id)}">${esc(hero.title)}</h1>
+              <p class="hh-sub">${hp > 0 ? t(heroSubKey(hero), { done: hc.done, total: hc.total, pct: hp }) : t('m.sv.notStarted')}</p>
+              ${heroProgress(hc.done, hc.total, hp)}
+              <div class="hh-actions">
+                <button class="hh-play" data-open-course="${esc(hero.id)}">${icons.play(20)}<span>${hp > 0 ? t('m.course.continue') : t('m.sv.play')}</span></button>
+                ${favBtn('c:' + hero.id)}
+              </div>
+            </div>
+            <div class="hh-stand" aria-hidden="true"><div class="hh-poster" data-open-course="${esc(hero.id)}" style="background:${coverBg(hero)}"><img src="${avatarUrl(hero.id, true)}" alt="" data-cover="1">${hp > 0 ? '<i class="hh-ribbon"></i>' : ''}</div></div>
+          </div>
+        </div>
+      </section>`}
       <div class="sv-rows">
-        ${svRow(t('m.sv.continue'), started, wideHtml)}
+        ${svRow(t('m.sv.continue'), TV ? started : started.filter((c) => c.id !== hero.id), wideHtml)}
         ${videoKindsPresent().map((k) => svRow(t('m.kind.' + k), TV ? vids.filter((c) => kindOf(c) === k) : vids.filter((c) => kindOf(c) === k).slice(0, 20), posterHtml, k)).join('')}
         ${svRow(t('m.courses.favs'), favs, posterHtml)}
         ${svRow(t('m.sv.done'), done, posterHtml)}
@@ -2047,7 +2074,7 @@ function renderCourseDetail() {
     <div class="m-app no-tabs">
       <div class="m-detail-hero" data-course="${esc(String(c.id))}">
         <button class="m-back-btn" id="btn-back-course" aria-label="${t('m.back')}">${icons.back()}</button>
-        ${coverInner(c)}
+        ${coverInner(c, true, heroBg(c))}
         ${favBtn('c:' + c.id)}
       </div>
       <div class="m-page">

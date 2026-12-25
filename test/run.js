@@ -965,6 +965,21 @@ ok('quadrinhos: agrupa edições pela série a partir do nome do arquivo', async
   assert.deepStrictEqual(g[0].items.map((x) => x.num), [1, 2, 10]);
 });
 
+ok('capas desenhadas: estáveis, diferentes por título e seguras dentro de style="…"', async () => {
+  const { coverArt, coverTint } = await import('../mobile/src/ui/covers.js');
+  const kinds = ['movie', 'series', 'anime', 'course', 'video', 'sports', 'comic', 'book', 'news', 'photos', 'audio', 'jobs', undefined];
+  const titles = Array.from({ length: 60 }, (_, i) => 'Canal ' + i).concat(['', '"><img src=x onerror=alert(1)>', "d'água (1)", '日本 🎬']);
+  for (const k of kinds) for (const title of titles) {
+    const bg = coverArt(title, k);
+    const m = /^#[0-9A-F]{6} url\('data:image\/svg\+xml,([^'"()<>\s]+)'\) center \/ cover no-repeat$/.exec(bg);
+    assert.ok(m, k + ': ' + title);
+    assert.ok(!/NaN|undefined/.test(decodeURIComponent(m[1])), k + ': ' + title);
+    assert.strictEqual(coverArt(title, k), bg);
+  }
+  for (const k of ['movie', 'series', 'course']) assert.ok(new Set(titles.map((x) => coverArt(x, k))).size > 25, k); // pouca repetição
+  assert.ok(/^linear-gradient\(120deg, #[0-9A-F]{6}, #[0-9A-F]{6}\)$/.test(coverTint('Canal')));
+});
+
 ok('primeiro acesso: sugere o tipo do canal e resume por grupo', async () => {
   const { suggestKind, summarize } = await import('../mobile/src/ui/suggest-kind.js');
   const s = (title, extra = {}, cur) => suggestKind({ title, ...extra }, cur);

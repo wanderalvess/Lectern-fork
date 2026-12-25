@@ -1731,3 +1731,8 @@ body:has(#splash:not(.out)) .hh-spines i { animation-play-state: paused; }
 .m-mark, .hh .m-mark, .m-login-mark, .m-rail-mark, body.tv .m-rail-mark { background: #171A24; border: 1px solid rgba(255,255,255,.14); box-shadow: none; }
 .m-mark svg, .m-rail-mark svg, body.tv .m-rail-mark svg { width: 82%; height: 82%; }
 .m-login-mark svg { width: 78%; height: 78%; }
+
+/* ---- Capas desenhadas (covers.js) e destaque de Vídeos igual ao do Início ---- */
+body:not(.tv) .m-cover-fallback::before { content: none; }
+body:not(.tv) .hh .sv-hero-top { padding: 0; }
+.hh .sv-chips .m-chip.active { box-shadow: none; }
