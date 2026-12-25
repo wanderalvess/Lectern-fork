@@ -1743,7 +1743,6 @@ body:not(.tv) .sd-info .sv-eyebrow { font-size: 14px; font-weight: 600; letter-s
 .p-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 12px; color: var(--text-soft); }
 #p-buf-info { white-space: nowrap; }
 #p-next { min-width: 0; min-height: auto; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 640px) { #p-buf-info { display: none; } body:not(.tv) #p-next { padding: 10px 0; } }
 
 /* Aulas no celular: o nome usa a largura toda e os botões descem para a linha do tempo */
 @media (max-width: 640px) {
@@ -1756,3 +1755,109 @@ body:not(.tv) .sd-info .sv-eyebrow { font-size: 14px; font-weight: 600; letter-s
   body:not(.tv) .m-lesson-info > .m-lesson-sub:last-child { grid-column: 2; grid-row: 4; flex-wrap: wrap; gap: 0 6px; }
   body:not(.tv) .m-lesson > .m-dl-btn, body:not(.tv) .m-lesson > .m-info-btn, body:not(.tv) .m-lesson > .m-fav { grid-row: 4; position: static; width: 40px; height: 40px; }
 }
+
+/* ===== Player no estilo dos streamings (celular e computador; a TV tem o dela em tv.css) ===== */
+body:not(.tv) .m-player-ui { background: linear-gradient(to bottom, rgba(0,0,0,.72), rgba(0,0,0,.2) 24%, rgba(0,0,0,.2) 62%, rgba(0,0,0,.82)); transition: opacity .2s; padding-left: calc(16px + env(safe-area-inset-left, 0px)); padding-right: calc(16px + env(safe-area-inset-right, 0px)); }
+body:not(.tv) .m-player-ui .m-icon-btn { background: none; border: 0; box-shadow: none; }
+body:not(.tv) .m-player-loading.first { background: linear-gradient(rgba(6,7,11,.72), rgba(6,7,11,.86)), var(--art, #0B0C10); }
+body:not(.tv) .m-player-top { flex-wrap: nowrap; }
+body:not(.tv) .p-titlebox { flex: 1 1 0 !important; order: 0 !important; }
+body:not(.tv) .m-player-play { background: none; color: #fff; box-shadow: none; width: 84px; height: 84px; }
+body:not(.tv) .m-player-play svg { width: 54px; height: 54px; }
+body:not(.tv) .m-player-center { gap: clamp(28px, 11vw, 88px); }
+body:not(.tv) .m-player-center .m-icon-btn { width: 64px; height: 64px; }
+body:not(.tv) .m-player-center .m-icon-btn svg { width: 40px; height: 40px; }
+.p-seekrow { display: flex; align-items: center; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#p-left { white-space: nowrap; min-width: 40px; text-align: right; }
+.p-track { position: relative; flex: 1; min-width: 0; display: flex; }
+body:not(.tv) .m-player .m-seek { height: 32px; margin: 0; cursor: pointer; }
+body:not(.tv) .m-player .m-seek::-webkit-slider-runnable-track { height: 4px; }
+body:not(.tv) .m-player .m-seek::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; background: var(--accent); }
+.m-player .m-seek::-moz-range-track { height: 4px; border-radius: 3px; background: linear-gradient(to right, var(--accent) 0 var(--played, 0%), rgba(255,255,255,.55) var(--played, 0%) var(--buf, 0%), rgba(255,255,255,.18) var(--buf, 0%) 100%); }
+.m-player .m-seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+#p-tip { position: absolute; bottom: 32px; transform: translateX(-50%); padding: 5px 10px; border-radius: 6px; background: #F2F3F7; color: #0B0C10; font-weight: 700; font-size: 14px; opacity: 0; pointer-events: none; }
+#p-tip.on { opacity: 1; }
+.p-bar { display: flex; align-items: center; justify-content: space-around; gap: 4px; }
+.p-act { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 10px; background: none; border: 0; border-radius: 8px; color: #fff; font: 600 13.5px/1.2 inherit; font-family: inherit; white-space: nowrap; cursor: pointer; }
+.p-act.active { color: var(--accent); }
+body:not(.tv) .m-player :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.p-vol { display: none; }
+body:not(.tv) .p-more .m-icon-btn span { display: none; }
+@media (max-width: 640px) {
+  body:not(.tv) .p-more.open { flex-direction: column; gap: 0; min-width: 220px; padding: 6px; border-radius: 14px; top: 48px; }
+  body:not(.tv) .p-more .m-icon-btn { display: flex; align-items: center; justify-content: flex-start; gap: 14px; width: 100%; height: 48px; padding: 0 14px; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 600; }
+  body:not(.tv) .p-more .m-icon-btn svg { width: 20px; height: 20px; flex: none; }
+  body:not(.tv) .p-more .m-icon-btn span { display: inline; }
+  .p-bar { justify-content: space-between; margin: 0 -6px; }
+  .p-act { flex: 1 1 auto; min-width: 0; flex-direction: column; gap: 5px; min-height: 56px; padding: 0 2px; font-size: 12.5px; }
+  .p-act span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Computador: tudo na barra de baixo, vídeo livre no meio */
+@media (hover: hover) and (pointer: fine) and (min-width: 641px) {
+  body:not(.tv) .m-player-ui { display: grid; grid-template: auto 1fr auto auto / auto 1fr; padding: 20px 32px 18px; }
+  body:not(.tv) .m-player-top { grid-area: 1 / 1 / 2 / 3; }
+  body:not(.tv) .p-titlebox { font-size: 18px; }
+  .p-bottom { display: contents; }
+  .p-seekrow { grid-area: 3 / 1 / 4 / 3; }
+  body:not(.tv) .m-player-center { grid-area: 4 / 1 / 5 / 2; gap: 6px; visibility: visible; }
+  body:not(.tv) .m-player-play { width: 52px; height: 52px; }
+  body:not(.tv) .m-player-play svg { width: 32px; height: 32px; }
+  body:not(.tv) .m-player-center .m-icon-btn { width: 48px; height: 48px; }
+  body:not(.tv) .m-player-center .m-icon-btn svg { width: 30px; height: 30px; }
+  body:not(.tv) #p-play { order: -1; }
+  .p-bar { grid-area: 4 / 2 / 5 / 3; justify-content: flex-end; gap: 10px; }
+  .p-vol { display: flex; align-items: center; margin-right: auto; }
+  #p-volume { -webkit-appearance: none; appearance: none; width: 92px; height: 24px; background: transparent; cursor: pointer; }
+  #p-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 3px; background: linear-gradient(to right, #fff 0 var(--v, 100%), rgba(255,255,255,.25) var(--v, 100%) 100%); }
+  #p-volume::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; }
+  .p-act:hover, body:not(.tv) .m-player-ui .m-icon-btn:hover { background: rgba(255,255,255,.14); }
+  body:not(.tv) #p-rotate { display: none; }
+  .m-player:has(.m-player-ui.hidden) { cursor: none; }
+}
+
+/* Velocidade */
+.p-pop { position: absolute; z-index: 9; left: 50%; bottom: calc(110px + var(--safe-bottom)); transform: translateX(-50%); width: min(420px, calc(100% - 32px)); padding: 14px 16px 16px; border-radius: 14px; background: rgba(20,22,29,.97); }
+.p-pop h4 { margin: 0 0 10px; font-size: 14px; }
+.p-pop div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.p-pop button { height: 44px; padding: 0; border: 0; border-radius: 9px; background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.p-pop button.on { background: #F2F3F7; color: #0B0C10; }
+
+/* Lista de aulas/episódios: gaveta à direita; em pé no celular, sobe de baixo */
+.p-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: min(400px, 62%); display: flex; flex-direction: column; background: rgba(16,18,24,.97); animation: p-panel-in .2s ease-out; }
+.p-panel header { display: flex; align-items: center; justify-content: space-between; padding: calc(14px + var(--safe-top)) 12px 8px 20px; }
+.p-panel h3 { margin: 0; font-size: 18px; }
+.p-panel header .m-icon-btn { background: none; }
+.p-panel-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px calc(16px + var(--safe-bottom)); overscroll-behavior: contain; }
+.p-panel h4 { margin: 16px 12px 6px; font-size: 13px; color: var(--text-2); }
+.p-ep { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: #F2F3F7; font: inherit; text-align: left; cursor: pointer; }
+.p-ep i { flex: none; width: 26px; font-style: normal; font-weight: 700; color: var(--text-2); text-align: center; }
+.p-ep span { flex: 1; min-width: 0; }
+.p-ep b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.p-ep small { font-size: 12.5px; color: var(--text-2); }
+.p-ep em { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: linear-gradient(to right, var(--accent) 0 var(--v), rgba(255,255,255,.18) var(--v) 100%); }
+.p-ep > svg { flex: none; color: #4ade80; }
+.p-ep.on { background: rgba(124,140,255,.18); } .p-ep.on i { color: var(--accent); }
+@media (hover: hover) { .p-ep:hover:not(.on) { background: rgba(255,255,255,.07); } }
+@media (max-width: 640px) and (orientation: portrait) {
+  .p-panel { top: auto; left: 0; width: 100%; height: 66%; border-radius: 18px 18px 0 0; animation-name: p-panel-up; }
+  .p-panel header { padding-top: 12px; }
+}
+@keyframes p-panel-in { from { transform: translateX(40px); opacity: 0; } }
+@keyframes p-panel-up { from { transform: translateY(60px); opacity: 0; } }
+
+/* A seguir */
+.p-up { position: absolute; z-index: 5; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(118px + var(--safe-bottom)); width: min(340px, calc(100% - 40px)); padding: 14px 16px; border-radius: 14px; background: rgba(20,22,29,.96); }
+.p-up small { color: var(--text-soft); font-size: 13px; }
+.p-up b { display: block; margin: 3px 0 12px; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.p-up div { display: flex; gap: 8px; }
+.p-up button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.p-up .p-up-go { flex: 1; background: #F2F3F7; color: #0B0C10; }
+body.pip .p-up, body.pip .p-pop, body.pip .p-panel { display: none !important; }
+@media (max-height: 480px) {
+  .p-act { min-height: 40px; }
+  .p-pop { bottom: 92px; } .p-up { bottom: 96px; }
+  body:not(.tv) .m-player-play { width: 64px; height: 64px; }
+  body:not(.tv) .m-player-play svg { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .p-panel { animation: none; } body:not(.tv) .m-player-ui { transition: none; } }

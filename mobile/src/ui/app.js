@@ -2406,6 +2406,9 @@ let playerDetach = null;
 let playerTimer = null; // gravação periódica do progresso do player aberto
 const MEDIA_ERR = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
 
+const UP_NEXT_S = 15; // segundos antes do fim em que o aviso "A seguir" aparece
+let playerKeys = null; // atalhos de teclado do player aberto (computador)
+
 function renderPlayer() {
   if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
   clearInterval(playerTimer); // trocar de vídeo por fora dos botões do player (comando do celular) não deixa o anterior gravando
@@ -2415,11 +2418,14 @@ function renderPlayer() {
   const next = idx >= 0 && idx + 1 < state.lessons.length ? state.lessons[idx + 1] : null;
   // Baixado: toca o arquivo do aparelho (abre na hora, sem internet); senão, o streaming do Telegram.
   const source = playerSource(c, l);
+  const lab = (k) => (TV ? '' : `<span>${t(k)}</span>`); // nome da ação: aparece no menu ⋯ do celular
+  const listName = c.kind === 'movie' ? t('m.kind.movie') : tk(c, 'm.player.list');
+  const canFs = !TV && !window.Capacitor?.isNativePlatform?.() && !!document.fullscreenEnabled;
 
   root.innerHTML = `
     <div class="m-player">
       <video id="m-video" poster="${BLANK_POSTER}" playsinline autoplay ${dlLocal(c.id, l.id) ? 'data-cellular-ack="1"' : ''}></video>
-      <div class="m-player-loading first" id="p-loading" role="status" aria-live="polite">
+      <div class="m-player-loading first" id="p-loading"${TV ? '' : ` style="--art:${heroBg(c)}"`} role="status" aria-live="polite">
         <div class="m-spinner" aria-hidden="true"></div>
         <div id="p-loading-text">${t('m.player.loading')}</div>
         <button class="m-chip hidden" id="p-retry">${t('m.player.retry')}</button>
@@ -2432,31 +2438,45 @@ function renderPlayer() {
             <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.title)}</div>
             <div class="m-muted p-sub">${esc(c.title)}</div>
           </div>
-          <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           ${!TV ? `<button class="m-icon-btn${remoteOn() ? '' : ' rc-off'}" id="p-tv" aria-label="${t('m.rc.play')}">${icons.tv()}</button>` : ''}
           ${TV ? '' : `<button class="m-icon-btn p-morebtn" id="p-morebtn" aria-label="${t('m.player.more')}" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`}
           <div class="${TV ? 'p-more-tv' : 'p-more'}" id="p-more">
-            ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}</button>` : ''}
-            <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}</button>
+            ${pipSupported() ? `<button class="m-icon-btn" id="p-pip" aria-label="${t('m.player.pip')}">${icons.pip()}${lab('m.player.pip')}</button>` : ''}
+            <button class="m-icon-btn" id="p-rotate" aria-label="${t('m.player.rotate')}">${icons.rotate()}${lab('m.player.rotate')}</button>
+            <button class="m-icon-btn" id="p-fit" aria-label="${t('m.player.fill')}">${icons.fill()}${lab('m.player.fill')}</button>
             ${TV ? `<button class="m-icon-btn" id="p-fav" aria-label="${t('m.fav.toggle')}">${FAV_ICON}</button>` : ''}
-            <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}</button>
-            <button class="m-icon-btn" id="p-notes" aria-label="${t('m.notes.title') || ''}">${icons.note()}</button>
+            <button class="m-icon-btn" id="p-done" aria-label="${t('m.player.markDone')}">${icons.check()}${lab('m.player.markDone')}</button>
+            <button class="m-icon-btn" id="p-notes" aria-label="${t('m.notes.title') || ''}">${icons.note()}${lab('m.notes.title')}</button>
           </div>
-          <button class="m-chip" id="p-rate">1x</button>
+          ${TV ? '<button class="m-chip" id="p-rate">1x</button>' : ''}
         </div>
         <div class="m-player-center">
-          <button class="m-icon-btn" id="p-rew">${icons.rew10()}</button>
-          <button class="m-player-play" id="p-play">${icons.pause(28)}</button>
-          <button class="m-icon-btn" id="p-fwd">${icons.fwd10()}</button>
+          <button class="m-icon-btn" id="p-rew" aria-label="${t('m.player.rew')}">${icons.rew10()}</button>
+          <button class="m-player-play" id="p-play" aria-label="${t('m.player.play')}">${icons.pause(28)}</button>
+          <button class="m-icon-btn" id="p-fwd" aria-label="${t('m.player.fwd')}">${icons.fwd10()}</button>
         </div>
-        <div>
+        ${TV ? '' : `<div class="p-bottom">
+          <div class="p-seekrow">
+            <span id="p-time">0:00</span>
+            <div class="p-track"><output id="p-tip"></output><input id="p-seek" class="m-seek" type="range" min="0" max="100" step="0.01" value="0" aria-label="${t('m.player.seek')}" style="--played:0%;--buf:0%"></div>
+            <span id="p-left"></span>
+          </div>
+          <div class="p-bar">
+            <div class="p-vol"><button class="p-act" id="p-mute" aria-label="${t('m.player.mute')}">${icons.vol()}</button><input id="p-volume" type="range" min="0" max="1" step="0.05" aria-label="${t('m.player.mute')}"></div>
+            <button class="p-act" id="p-rate" aria-haspopup="true" aria-label="${t('m.player.speed')}">${icons.speed()}<span id="p-rate-l"></span></button>
+            ${state.lessons.length > 1 ? `<button class="p-act" id="p-list">${icons.list()}<span>${listName}</span></button>` : ''}
+            ${next ? `<button class="p-act" id="p-next" title="${esc(next.title)}">${icons.next()}<span>${c.kind === 'movie' ? t('m.player.nextOne') : tk(c, 'm.player.nextUp')}</span></button>` : ''}
+            ${canFs ? `<button class="p-act" id="p-fs">${icons.full()}<span>${t('m.player.full')}</span></button>` : ''}
+          </div>
+        </div>`}
+        ${TV ? `<div>
           <input id="p-seek" class="m-seek" type="range" min="0" max="100" step="0.01" value="0" style="--played:0%;--buf:0%">
           <div class="p-foot">
             <span id="p-time">0:00 / 0:00</span>
             <span id="p-buf-info"></span>
             ${next ? `<button class="m-link" id="p-next">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}
           </div>
-        </div>
+        </div>` : ''}
       </div>
     </div>
   `;
@@ -2465,6 +2485,7 @@ function renderPlayer() {
   const ui = document.getElementById('m-p-ui');
   const seek = document.getElementById('p-seek');
   const timeEl = document.getElementById('p-time');
+  const leftEl = document.getElementById('p-left');
   const playBtn = document.getElementById('p-play');
   const saved = state.progress[c.id]?.[l.id];
   const startAt = saved?.pos && !saved.done ? saved.pos : 0;
@@ -2558,16 +2579,18 @@ function renderPlayer() {
     const cur = video.currentTime;
     let end = cur;
     for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= cur + 0.5 && video.buffered.end(i) >= end) end = video.buffered.end(i);
-    seek.style.setProperty('--played', (cur / d) * 100 + '%');
+    if (TV || !seeking) seek.style.setProperty('--played', (cur / d) * 100 + '%');
     seek.style.setProperty('--buf', (end / d) * 100 + '%');
-    bufInfo.textContent = end - cur > 1 ? `${t('m.player.buffered')} ${fmtTime(end)}` : '';
+    if (bufInfo) bufInfo.textContent = end - cur > 1 ? `${t('m.player.buffered')} ${fmtTime(end)}` : '';
   };
   video.addEventListener('progress', paintSeek);
   video.ontimeupdate = () => {
     if (!video.duration) return;
     if (!seeking) seek.value = (video.currentTime / video.duration) * 100;
-    timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    if (TV) timeEl.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    else if (!seeking) paintTime(video.currentTime);
     paintSeek();
+    if (!TV) upNext();
     // perto do fim, já aquece o começo do próximo episódio para a troca ser quase instantânea
     if (next && !warmedNext && video.duration - video.currentTime < Math.min(120, video.duration * 0.15)) {
       warmedNext = true;
@@ -2577,16 +2600,19 @@ function renderPlayer() {
   let warmedNext = false;
   let seeking = false;
   seek.addEventListener('pointerdown', () => { seeking = true; });
-  seek.addEventListener('pointerup', () => { seeking = false; });
+  if (TV) seek.addEventListener('pointerup', () => { seeking = false; });
+  const paintTime = (at) => { timeEl.textContent = fmtTime(at); leftEl.textContent = '-' + fmtTime(Math.max(0, video.duration - at)); };
   // Controles somem sozinhos 3 s depois de começar (e ao tocar fora dos botões); tocar no vídeo os traz de volta.
   let hideT = null;
   // Com o menu ⋯ aberto os controles ficam na tela; esconder (toque no vídeo) fecha o menu.
-  const moreOpen = () => !!document.getElementById('p-more')?.classList.contains('open');
+  const moreOpen = () => !!document.getElementById('p-more')?.classList.contains('open') || !!document.querySelector('.p-pop, .p-panel') || (!TV && seeking);
   const closeMore = () => { document.getElementById('p-more')?.classList.remove('open'); document.getElementById('p-morebtn')?.setAttribute('aria-expanded', 'false'); };
   const autoHide = () => { if (!moreOpen()) ui.classList.add('hidden'); };
   const showUi = () => { ui.classList.remove('hidden'); clearTimeout(hideT); if (!video.paused) hideT = setTimeout(autoHide, 3000); };
   video.addEventListener('playing', () => { clearTimeout(hideT); hideT = setTimeout(autoHide, 3000); });
   video.addEventListener('pause', () => { clearTimeout(hideT); ui.classList.remove('hidden'); });
+  const syncIcon = () => { playBtn.innerHTML = video.paused ? icons.play(28) : icons.pause(28); };
+  ['play', 'pause', 'loadeddata'].forEach((ev) => video.addEventListener(ev, syncIcon));
   // TV: depois de pausar, o navegador da LG (com Media Source) às vezes retoma sozinho ao reencher o buffer.
   // Pausa vale até alguém chamar play() de propósito; um "play" que não veio de nós é desfeito.
   if (TV) {
@@ -2613,7 +2639,7 @@ function renderPlayer() {
     // início: se o navegador não der o play automático quando o vídeo fica pronto, o app dá
     video.addEventListener('canplay', () => { if (video.paused && !wantPaused && video.currentTime < 1 && !video.ended) realPlay().catch(() => {}); });
   }
-  ui.addEventListener('click', (e) => { if (e.target === ui) tapVideo(e); else showUi(); });
+  ui.addEventListener('click', (e) => { if (e.target === ui || e.target.classList.contains('m-player-center')) tapVideo(e); else showUi(); });
   ui.addEventListener('input', showUi);
   const toast = (text) => { const h = document.createElement('div'); h.className = 'p-toast'; h.textContent = text; document.querySelector('.m-player').appendChild(h); setTimeout(() => h.remove(), 1800); };
   const favKey = 'l:' + c.id + ':' + l.id;
@@ -2654,9 +2680,28 @@ function renderPlayer() {
     box.querySelector('#pe-replay').onclick = () => { box.remove(); video.currentTime = 0; video.play().catch(() => {}); };
     box.querySelector('#pe-back').onclick = () => document.getElementById('p-back').click();
   };
+  // "A seguir": nos últimos segundos mostra o que vem e deixa cancelar (como nos streamings).
+  let upOff = false;
+  const goTo = (x) => { saveProg(); clearInterval(timer); state.playerLesson = x; renderPlayer(); };
+  const upNext = () => {
+    if (!video.isConnected) return; // aviso de tempo atrasado, depois de sair
+    const left = Math.ceil((video.duration - video.currentTime) / (video.playbackRate || 1));
+    let box = document.getElementById('p-up');
+    if (!next || upOff || state.settings.autoNext === false || video.duration < 60 || left > UP_NEXT_S || left < 1) { if (box) box.remove(); return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'p-up'; box.className = 'p-up';
+      box.innerHTML = `<small></small><b>${esc(next.title)}</b><div><button class="p-up-go">${icons.play(16)} ${t('m.player.upNow')}</button><button class="p-up-no">${t('m.player.upCancel')}</button></div>`;
+      playerEl.appendChild(box);
+      box.querySelector('.p-up-go').onclick = () => goTo(next);
+      box.querySelector('.p-up-no').onclick = () => { upOff = true; box.remove(); };
+    }
+    box.firstChild.textContent = t('m.player.upIn', { n: left });
+  };
   video.onended = () => {
+    document.getElementById('p-up')?.remove();
     saveProg();
-    if (next && state.settings.autoNext !== false) {
+    if (next && state.settings.autoNext !== false && !upOff) {
       clearInterval(timer);
       state.playerLesson = next;
       renderPlayer();
@@ -2664,21 +2709,33 @@ function renderPlayer() {
   };
   // toque duplo nas laterais: volta/avança 10 s (com aviso na tela); no centro mostra/esconde os controles
   let lastTap = 0, lastSide = 0;
-  const hint = (side) => {
+  const hint = (side, secs = 10) => {
     let h = document.getElementById('p-hint');
     if (!h) { h = document.createElement('div'); h.id = 'p-hint'; document.querySelector('.m-player').appendChild(h); }
     h.className = 'p-hint ' + (side < 0 ? 'left' : 'right');
-    h.textContent = (side < 0 ? '« 10 s' : '10 s »');
+    h.textContent = (side < 0 ? `« ${secs} s` : `${secs} s »`);
     h.classList.remove('go'); void h.offsetWidth; h.classList.add('go');
   };
+  // Pulos seguidos somam (10, 20, 30 s) e viram uma busca só: cada busca é um pedido novo ao Telegram.
+  let jump = 0, jumpT = null;
+  const skip = (dir) => {
+    if (!video.duration) return;
+    if (jump && Math.sign(jump) !== dir) jump = 0;
+    jump += dir * 10;
+    hint(dir, Math.abs(jump));
+    clearTimeout(jumpT);
+    jumpT = setTimeout(() => { const j = jump; jump = 0; if (video.isConnected) video.currentTime = Math.max(0, Math.min(video.duration - 1, video.currentTime + j)); }, 350);
+  };
+  const toggle = () => { if (video.paused) video.play().catch(() => {}); else video.pause(); };
   const tapVideo = (e) => {
+    if (closeLayer()) return;
+    if (!TV && (e.pointerType ? e.pointerType === 'mouse' : matchMedia('(hover: hover) and (pointer: fine)').matches)) { toggle(); showUi(); return; } // mouse: clique pausa
     const w = video.clientWidth, x = e.clientX - video.getBoundingClientRect().left;
     const side = x < w * 0.33 ? -1 : x > w * 0.67 ? 1 : 0;
     const now = Date.now();
     if (side && now - lastTap < 320 && side === lastSide) {
-      lastTap = 0;
-      video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + side * 10));
-      hint(side);
+      lastTap = now; // o próximo toque do mesmo lado soma mais 10 s
+      skip(side);
       return;
     }
     lastTap = now; lastSide = side;
@@ -2688,23 +2745,63 @@ function renderPlayer() {
 
   playBtn.onclick = (e) => {
     e.stopPropagation();
-    if (video.paused) { video.play(); playBtn.innerHTML = icons.pause(28); }
-    else { video.pause(); playBtn.innerHTML = icons.play(28); }
+    toggle();
   };
-  document.getElementById('p-rew').onclick = (e) => { e.stopPropagation(); video.currentTime = Math.max(0, video.currentTime - 10); };
-  document.getElementById('p-fwd').onclick = (e) => { e.stopPropagation(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); };
-  seek.oninput = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; };
+  document.getElementById('p-rew').onclick = (e) => { e.stopPropagation(); if (TV) video.currentTime = Math.max(0, video.currentTime - 10); else { skip(-1); showUi(); } };
+  document.getElementById('p-fwd').onclick = (e) => { e.stopPropagation(); if (TV) video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); else { skip(1); showUi(); } };
+  const tip = document.getElementById('p-tip');
+  const showTip = (pct) => { tip.textContent = fmtTime((pct / 100) * video.duration); tip.style.left = pct + '%'; tip.classList.add('on'); };
+  if (TV) seek.oninput = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; };
+  else { // arrastar só mostra o tempo; o vídeo pula quando solta
+    seek.oninput = () => {
+      if (!video.duration) return;
+      seeking = true;
+      seek.style.setProperty('--played', seek.value + '%');
+      showTip(Number(seek.value));
+      paintTime((seek.value / 100) * video.duration);
+    };
+    const drop = () => { seeking = false; tip.classList.remove('on'); showUi(); };
+    seek.onchange = () => { if (video.duration) video.currentTime = (seek.value / 100) * video.duration; drop(); };
+    seek.addEventListener('pointerup', () => setTimeout(drop, 0));
+    seek.addEventListener('pointercancel', drop);
+    seek.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || seeking || !video.duration) return;
+      const b = seek.getBoundingClientRect();
+      showTip(Math.max(0, Math.min(100, ((e.clientX - b.left) / b.width) * 100)));
+    });
+    seek.addEventListener('pointerleave', () => { if (!seeking) tip.classList.remove('on'); });
+  }
+
+  // Camadas do player: menu de velocidade e lista. Voltar, Esc ou toque no vídeo fecham antes de sair.
+  const closeLayer = () => {
+    const el = document.querySelector('.m-player .p-pop, .m-player .p-panel');
+    if (el) el.remove(); else if (document.getElementById('p-more')?.classList.contains('open')) closeMore(); else return false;
+    showUi();
+    return true;
+  };
+  state._playerLayer = closeLayer;
 
   // velocidade: lembrada entre aulas
   const rates = [0.75, 1, 1.25, 1.5, 2];
   let rIdx = Math.max(0, rates.indexOf(Number(localStorage.getItem('lectern-rate')) || 1));
   const rateBtn = document.getElementById('p-rate');
-  const applyRate = () => { video.playbackRate = rates[rIdx]; rateBtn.textContent = `${rates[rIdx]}x`; rateBtn.classList.toggle('active', rates[rIdx] !== 1); };
+  const rateText = (v) => `${String(v).replace('.', state.lang === 'en' ? '.' : ',')}x`;
+  const applyRate = () => { video.playbackRate = rates[rIdx]; (document.getElementById('p-rate-l') || rateBtn).textContent = TV ? `${rates[rIdx]}x` : rates[rIdx] === 1 ? t('m.player.speed') : rateText(rates[rIdx]); rateBtn.classList.toggle('active', rates[rIdx] !== 1); };
   video.addEventListener('loadedmetadata', applyRate);
   video.addEventListener('playing', applyRate);
   applyRate();
   rateBtn.onclick = (e) => {
     e.stopPropagation();
+    if (!TV) {
+      if (closeLayer()) return;
+      const pop = document.createElement('div');
+      pop.className = 'p-pop';
+      pop.innerHTML = `<h4>${t('m.player.speed')}</h4><div>${rates.map((v, i) => `<button class="${i === rIdx ? 'on' : ''}" aria-pressed="${i === rIdx}">${rateText(v)}</button>`).join('')}</div>`;
+      playerEl.appendChild(pop);
+      pop.querySelectorAll('button').forEach((b, i) => { b.onclick = () => { rIdx = i; localStorage.setItem('lectern-rate', String(rates[i])); applyRate(); closeLayer(); }; });
+      showUi();
+      return;
+    }
     rIdx = (rIdx + 1) % rates.length;
     localStorage.setItem('lectern-rate', String(rates[rIdx]));
     applyRate();
@@ -2729,6 +2826,10 @@ function renderPlayer() {
     if (mb && mp) mb.onclick = (e) => { e.stopPropagation(); const on = mp.classList.toggle('open'); mb.setAttribute('aria-expanded', on ? 'true' : 'false'); };
   }
 
+  if (!TV) {
+    document.getElementById('p-list')?.addEventListener('click', (e) => { e.stopPropagation(); if (!closeLayer()) openPlayerList({ c, l, name: listName, playerEl, goTo, close: closeLayer }); showUi(); });
+    bindDesktopPlayer({ video, playerEl, ui, showUi, autoHide, toggle, skip, closeLayer, next: next && (() => goTo(next)) });
+  }
   if (next) {
     document.getElementById('p-next').onclick = (e) => {
       e.stopPropagation();
@@ -2751,11 +2852,14 @@ function renderPlayer() {
     if (!(await pipEnter(video))) toast(t('m.player.pipErr'));
   };
   document.getElementById('p-back').onclick = async () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     setOrientation(false); // volta ao normal (e ao sensor) ao sair do player
     if (playerDetach) { try { playerDetach(); } catch {} playerDetach = null; }
     pipSetState(false);
     saveProg();
     clearInterval(timer);
+    if (playerKeys) playerKeys();
+    state._playerLayer = null;
     state.playerLesson = null;
     const prog = await api.getProgress();
     state.progress = prog.progress || {};
@@ -2769,9 +2873,6 @@ function renderPlayer() {
     help.className = 'tvp-help';
     help.textContent = t(next ? 'm.tv.playerHelpNext' : 'm.tv.playerHelp');
     ui.appendChild(help);
-    const syncIcon = () => { playBtn.innerHTML = video.paused ? icons.play(28) : icons.pause(28); };
-    video.addEventListener('play', syncIcon);
-    video.addEventListener('pause', syncIcon);
     const nextBtn = document.getElementById('p-next');
     // Foco nos controles, como nos apps de streaming: ▲▼ trocam de linha (voltar · play · barra · próximo), ◀▶ andam
     // entre os botões da linha e só avançam/retrocedem o vídeo quando o foco está na barra de progresso.
@@ -2849,6 +2950,76 @@ function renderPlayer() {
       playerKeyUp: (a) => { if (target != null && ['left', 'right', 'rw', 'ff'].includes(a)) commit(); },
     });
   }
+}
+
+// Lista de aulas/episódios por cima do vídeo: troca sem sair do player. Canal enorme: só a vizinhança do atual.
+function openPlayerList({ c, l, name, playerEl, goTo, close }) {
+  const at = Math.max(0, state.lessons.findIndex((x) => x.id === l.id));
+  const from = Math.max(0, at - 60);
+  const prog = state.progress[c.id] || {};
+  let sec = null;
+  const el = document.createElement('div');
+  el.className = 'p-panel';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', name);
+  el.innerHTML = `<header><h3>${name}</h3><button class="m-icon-btn" aria-label="${t('m.back')}">${icons.close()}</button></header><div class="p-panel-list">${state.lessons.slice(from, at + 140).map((x, i) => {
+    const p = prog[x.id], cur = x.id === l.id;
+    const pct = p && p.done ? 100 : p && p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0;
+    const head = x.section && x.section !== sec ? `<h4>${esc(x.section)}</h4>` : '';
+    sec = x.section;
+    return `${head}<button class="p-ep${cur ? ' on' : ''}" data-i="${from + i}"${cur ? ' aria-current="true"' : ''}><i>${cur ? icons.play(14) : from + i + 1}</i><span><b>${esc(x.title)}</b>${x.duration ? `<small>${fmtTime(x.duration)}</small>` : ''}${pct && !(p && p.done) ? `<em style="--v:${pct}%"></em>` : ''}</span>${p && p.done ? icons.check() : ''}</button>`;
+  }).join('')}</div>`;
+  playerEl.appendChild(el);
+  el.querySelector('header button').onclick = close;
+  el.querySelectorAll('.p-ep').forEach((b) => { b.onclick = () => { const x = state.lessons[Number(b.dataset.i)]; if (x.id === l.id) close(); else goTo(x); }; });
+  const box = el.querySelector('.p-panel-list'), on = el.querySelector('.p-ep.on');
+  if (on) box.scrollTop = on.offsetTop - box.clientHeight / 3;
+}
+
+// Mouse e teclado: volume, tela cheia, controles que aparecem ao mover o mouse e atalhos.
+function bindDesktopPlayer({ video, playerEl, ui, showUi, autoHide, toggle, skip, closeLayer, next }) {
+  const vol = document.getElementById('p-volume'), mute = document.getElementById('p-mute'), fs = document.getElementById('p-fs');
+  ui.querySelectorAll('button[aria-label]').forEach((b) => { b.title = b.getAttribute('aria-label'); });
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches; // no toque, o volume é o do aparelho
+  const paintVol = () => { const v = video.muted ? 0 : video.volume; vol.value = v; vol.style.setProperty('--v', v * 100 + '%'); mute.innerHTML = v ? icons.vol() : icons.mute(); };
+  const setVol = (v) => { video.muted = false; video.volume = Math.max(0, Math.min(1, v)); localStorage.setItem('lectern-vol', String(video.volume)); };
+  if (fine) { const sv = Number(localStorage.getItem('lectern-vol') ?? 1); video.volume = sv >= 0 && sv <= 1 ? sv : 1; }
+  video.addEventListener('volumechange', paintVol);
+  paintVol();
+  vol.oninput = () => setVol(Number(vol.value));
+  mute.onclick = () => { if (!video.muted && video.volume === 0) setVol(0.5); else video.muted = !video.muted; };
+  const full = async () => {
+    if (!fs) return;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else { await document.documentElement.requestFullscreen(); if (!fine) setOrientation(true); }
+    } catch {}
+  };
+  const paintFs = () => { if (fs) fs.firstElementChild.outerHTML = document.fullscreenElement ? icons.unfull() : icons.full(); };
+  if (fs) fs.onclick = full;
+  paintFs();
+  playerEl.addEventListener('dblclick', (e) => { if (fine && (e.target === video || e.target === ui)) full(); });
+  playerEl.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showUi(); });
+  playerEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !video.paused) autoHide(); });
+  // depois do clique o botão solta o foco: Espaço volta a pausar em vez de repetir o botão
+  playerEl.addEventListener('click', (e) => { if (e.detail && document.activeElement && playerEl.contains(document.activeElement)) document.activeElement.blur(); });
+
+  if (playerKeys) playerKeys();
+  const onKey = (e) => {
+    if (!playerEl.isConnected) { off(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || document.getElementById('m-sheet') || /^(TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const btn = e.target.closest && e.target.closest('button');
+    if (k === 'Escape') { e.preventDefault(); if (!closeLayer()) document.getElementById('p-back').click(); return; }
+    if (document.getElementById('p-end') || ((k === ' ' || k === 'Enter') && btn)) return; // o botão em foco cuida disso
+    const run = { ' ': toggle, k: toggle, ArrowLeft: () => skip(-1), ArrowRight: () => skip(1), j: () => skip(-1), l: () => skip(1), ArrowUp: () => setVol(video.volume + 0.1), ArrowDown: () => setVol(video.volume - 0.1), m: () => mute.click(), f: full, n: next }[k];
+    if (!run || ((k.startsWith('Arrow')) && document.querySelector('.p-panel, .p-pop') && k !== 'ArrowLeft' && k !== 'ArrowRight')) { if (k === 'Tab') showUi(); return; }
+    e.preventDefault();
+    run(); if (playerEl.isConnected) showUi();
+  };
+  const off = () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', paintFs); playerKeys = null; };
+  window.addEventListener('keydown', onKey);
+  document.addEventListener('fullscreenchange', paintFs);
+  playerKeys = off;
 }
 
 // Troca o conteúdo de `container` sem destruir o campo de texto que está em foco: no Android, focar de novo um
@@ -3362,6 +3533,7 @@ function goBack() {
   const q = (s) => document.querySelector(s);
   if (closeSheet()) return true;
   const press = (s) => { const el = q(s); if (el) { el.click(); return true; } return false; };
+  if (!TV && state.playerLesson && state._playerLayer && state._playerLayer()) return true; // menu ou lista do player
   if (press('#p-back') || press('#cr-close') || press('#cr-series-back') || press('#cr-back')) return true;
   if (state.kindPick) { state.kindPick = null; render(); return true; }
   if (state.tab === 'news' && photosViewerOpen()) { photosViewerClose(); render(); return true; }
