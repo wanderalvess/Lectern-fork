@@ -965,6 +965,12 @@ ok('quadrinhos: agrupa edições pela série a partir do nome do arquivo', async
   assert.deepStrictEqual(g[0].items.map((x) => x.num), [1, 2, 10]);
 });
 
+ok('miniatura das aulas: vídeo sem miniatura não é pedido de novo; falha de rede é', async () => {
+  const { retryAt } = await import('../mobile/src/ui/lesson-thumbs.js');
+  assert.strictEqual(retryAt(new Error('sem miniatura'), 1000), Infinity);
+  assert.strictEqual(retryAt(new Error('TIMEOUT'), 1000), 61000);
+});
+
 ok('capas desenhadas: estáveis, diferentes por título e seguras dentro de style="…"', async () => {
   const { coverArt, coverTint } = await import('../mobile/src/ui/covers.js');
   const kinds = ['movie', 'series', 'anime', 'course', 'video', 'sports', 'comic', 'book', 'news', 'photos', 'audio', 'jobs', undefined];

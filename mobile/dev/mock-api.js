@@ -43,6 +43,10 @@ if (FRESH) {
     { ...base, id: '34', title: 'Avisos do Condomínio', index: false, kind: null, count: 0 },
   );
 }
+// `?explore`: um canal de fotos e um de áudios, para ver essas partes da aba Explorar.
+if (typeof location !== 'undefined' && location.search.includes('explore')) {
+  courses.push({ ...base, id: '40', title: 'Fotos de Viagem', index: false, kind: 'photos', count: 0 }, { ...base, id: '41', title: 'Podcast do Café', index: false, kind: 'audio', count: 0 });
+}
 // `?many`: biblioteca grande (300 canais de vídeo) para medir o desempenho das prateleiras, sobretudo no modo TV.
 if (typeof location !== 'undefined' && location.search.includes('many')) {
   const kinds = ['series', 'movie', 'anime', 'video', 'course'];
@@ -198,6 +202,20 @@ window.api = {
     const start = off ? 1000 - off + 1 : 0, items = Array.from({ length: 6 }, (_, k) => mk(start + k));
     return { items, nextOffset: items[items.length - 1].id, done: start >= 12 };
   },
+  // Miniaturas e fotos: um quadro desenhado por id. A 7ª aula não tem miniatura (acontece no Telegram).
+  getPhotoBytes: async (cid, id) => {
+    (window.__thumbCalls ||= []).push(`${cid}:${id}`);
+    await new Promise((r) => setTimeout(r, 120));
+    if (id === 16) throw new Error('sem miniatura');
+    const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    const g = c.getContext('2d'), h = (id * 67) % 360;
+    const gr = g.createLinearGradient(0, 0, 320, 180); gr.addColorStop(0, `hsl(${h} 45% 62%)`); gr.addColorStop(1, `hsl(${(h + 50) % 360} 50% 22%)`);
+    g.fillStyle = gr; g.fillRect(0, 0, 320, 180); g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(60 + (id * 37) % 200, 70, 26, 0, 7); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.moveTo(0, 180); g.lineTo(110, 80); g.lineTo(190, 150); g.lineTo(250, 100); g.lineTo(320, 180); g.fill();
+    return new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg', .8))).arrayBuffer());
+  },
+  getPhotosPage: async (cid) => ({ items: Array.from({ length: 30 }, (_, i) => ({ id: 500 - i, courseId: cid, date: 1.7e9 - i * 9000, caption: i % 4 ? '' : 'Fim de tarde na serra' })), nextOffset: 470, done: true }),
+  getAudioPage: async (cid) => ({ items: Array.from({ length: 9 }, (_, i) => ({ id: 900 - i, courseId: cid, date: 1.7e9 - i * 9e4, title: `Episódio ${9 - i}: ${['Conversa sobre café', 'Histórias da estrada', 'O som das cidades'][i % 3]}`, artist: 'Podcast do Café', duration: 1500 + i * 210, size: 2e7 })), nextOffset: 891, done: true }),
   getFeedPhoto: async () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 640, 360); gr.addColorStop(0, '#4251DD'); gr.addColorStop(1, '#0B0C10'); g.fillStyle = gr; g.fillRect(0, 0, 640, 360); const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); return new Uint8Array(await b.arrayBuffer()); },
   listCourses: async () => [...courses, ...(pcSource ? pcSource.listCourses() : [])],
   pcCourses: () => (pcSource ? pcSource.listCourses() : []),

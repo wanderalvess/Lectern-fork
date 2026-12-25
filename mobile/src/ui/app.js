@@ -13,7 +13,7 @@ import { cacheSize, cacheClear, cacheByCourse, cacheClearCourse, fmtBytes } from
 import { mcSize, mcCount, mcClear, mcLimitMb, mcSetLimitMb, LIMITS } from './media-cache.js';
 import { feedSavedSize, feedClearSaved } from './feed-store.js';
 import { dlLocal, dlVerify, dlInit, dlUiSetup, dlButton, dlRequest, dlGet, dlSupported, dlUrl, dlAll, dlRemove, dlRetry, dlDoneSize, dlBusy, dlSpace, dlWifiOnly, dlSetWifiOnly, dlOnChange } from './downloads.js';
-import { getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
+import { onWifi, getCoverMode, setCoverMode, coverCount, coverClear, peekCover } from './comic-cover.js';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { App as CapApp } from '@capacitor/app';
 import { pipSupported, pipSetState, pipEnter } from '../adapters/pip.js';
@@ -27,6 +27,7 @@ import { qrSvg } from './qr.js';
 import { buildLoginUrl, bytesToB64url, newPairCode, readPairCode, readPairToken } from './tv-pair.js';
 import { tvName, estimatePos } from './tv-remote.js';
 import { progressPatch } from './progress.js';
+import { bindLessonThumbs, lessonThumb } from './lesson-thumbs.js';
 import { startTvHost, createRemoteClient, tvIdentity } from './remote.js';
 
 // Imagem 1x1 transparente: sem ela o WebView desenha um "play" preto gigante e esticado antes do 1º quadro.
@@ -1277,12 +1278,12 @@ function selKind(c) {
 }
 
 // ---- Leitura como biblioteca: "Lendo agora" no topo e uma prateleira por canal com o que você leu/favoritou ----
+const readKind = (c) => (c && c.reading === 'book' ? 'book' : 'comic');
 function lbBook(l, cls) {
   const c = state.courses.find((x) => x.id === l.courseId) || { id: l.courseId, title: l.title };
-  const h = hueOf(l.title);
   return `<button class="lb-book ${cls || ''}" data-resume-comic="${esc(l.courseId)}|${esc(l.id)}" data-rtitle="${esc(l.title)}" aria-label="${esc(l.title)}">
-      <span class="lb-cover" data-rcover="${esc(l.courseId + ':' + l.id)}" style="background:linear-gradient(160deg,hsl(${h} 45% 40%),hsl(${(h + 30) % 360} 50% 14%))">
-        ${l.page != null ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: (l.page || 0) + 1 }))}</i>` : ''}<b>${esc(l.title)}</b>
+      <span class="lb-cover" data-rcover="${esc(l.courseId + ':' + l.id)}" style="background:${coverArt(l.title, readKind(c))}">
+        ${l.page != null ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: (l.page || 0) + 1 }))}</i>` : ''}
       </span>
       <span class="lb-board" aria-hidden="true"></span>
       <span class="lb-label">${esc(l.title)}</span>
@@ -1322,7 +1323,7 @@ function renderReading() {
       ${all.length ? `<input id="r-search" class="m-input" placeholder="${t('m.reading.search')}" value="${esc(state.readingQuery)}">` : ''}
       ${now ? `
         <section class="lb-now" data-resume-comic="${esc(now.courseId)}|${esc(now.id)}" data-rtitle="${esc(now.title)}">
-          <span class="lb-cover lb-now-cover" data-rcover="${esc(now.courseId + ':' + now.id)}" style="background:linear-gradient(160deg,hsl(${hueOf(now.title)} 45% 40%),hsl(${(hueOf(now.title) + 30) % 360} 50% 14%))"><b>${esc(now.title)}</b></span>
+          <span class="lb-cover lb-now-cover" data-rcover="${esc(now.courseId + ':' + now.id)}" style="background:${coverArt(now.title, readKind(nowC))}"></span>
           <div class="lb-now-body">
             <div class="lb-eyebrow">${t('m.lb.now')}${nowC ? ' · ' + esc(nowC.title) : ''}</div>
             <h2 class="lb-now-title">${esc(now.title)}</h2>
@@ -2022,8 +2023,18 @@ function tvfGrow(grid, el) {
   tvfEnrich();
 }
 
+// Miniaturas do Telegram: fora da TV (pouca memória) e só em canal do Telegram. No celular espera o Wi-Fi, como as fotos;
+// na web o navegador quase nunca diz o tipo da rede, então só não baixa com economia de dados ou rede móvel declarada.
+const lessonThumbsOn = (c) => !TV && !isPc(c.id);
+const thumbNet = async () => {
+  if (window.Capacitor?.isNativePlatform?.()) return onWifi();
+  const n = navigator.connection;
+  return !(n && (n.saveData || n.type === 'cellular'));
+};
+
 function renderCourseDetail() {
   const c = state.activeCourse;
+  const lt = lessonThumbsOn(c);
   const sections = [...new Set(state.lessons.map((l) => l.section).filter(Boolean))];
   const isFilm = c.kind === 'movie' || c.kind === 'video';
   const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -2125,10 +2136,11 @@ function renderCourseDetail() {
             const lp = p && p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0;
             return `
               <div class="m-lesson${cur ? ' current' : ''}${p?.done ? ' seen' : ''}" data-play-lesson="${l.id}">
-                <div class="m-lesson-thumb">
+                <div class="m-lesson-thumb${lessonThumb(c.id, l.id) ? ' has' : ''}"${lt && !(ti && ti.p) ? ` data-ltc="${esc(c.id)}" data-lti="${esc(l.id)}"` : ''}${ti && ti.p || TV ? '' : ` style="background:${coverTint(c.title || c.id)}"`}>
+                  ${lessonThumb(c.id, l.id) && !(ti && ti.p) ? `<img class="m-lt" src="${lessonThumb(c.id, l.id)}" alt="">` : ''}
                   ${isFilm ? '' : `<span class="sd-n">${epN}</span>`}
                   ${ti && ti.p ? `<img class="m-poster" loading="lazy" src="https://image.tmdb.org/t/p/w154${ti.p}" alt="">` : icons.play(22)}
-                  <div class="m-prog-bar"><div class="m-prog-fill" style="width:${p?.done ? 100 : lp}%"></div></div>
+                  ${p?.done || lp ? `<div class="m-prog-bar"><div class="m-prog-fill" style="width:${p?.done ? 100 : lp}%"></div></div>` : ''}
                 </div>
                 <div class="m-lesson-info">
                   <div class="m-lesson-title">${esc(l.title)}</div>
@@ -3493,6 +3505,7 @@ function bindMainEvents() {
 }
 
 function bindCourseDetail() {
+  if (lessonThumbsOn(state.activeCourse)) bindLessonThumbs(root, { api, net: thumbNet, paused: () => !!state.playerLesson || state.offline });
   document.getElementById('btn-back-course').onclick = () => { state.activeCourse = null; state.lessonsQuery = ''; state.lessonsShown = 200; render(); };
   document.querySelectorAll('[data-tvf-cat]').forEach((el) => { el.onclick = () => { state.tvf.cat = el.dataset.tvfCat; state.activeSection = null; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; });
   { const sb = document.getElementById('tvf-sort'); if (sb) sb.onclick = () => { const order = ['new', 'az', 'year', ...(state.hasTmdb ? ['rate'] : [])]; state.tvf.sort = order[(order.indexOf(state.tvf.sort) + 1) % order.length]; state.tvf.shown = TVF_FIRST; render(); window.scrollTo(0, 0); }; }

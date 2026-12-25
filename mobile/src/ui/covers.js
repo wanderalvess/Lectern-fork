@@ -39,7 +39,7 @@ const MOTIF = {
     let s = '';
     for (let i = 0; i < 15; i++) {
       const x = (i % 3) * 36 - 2, y = Math.floor(i / 3) * 36 - 15, v = (h >>> (i * 2)) & 3, f = [light, acc, mid, dark][(h >>> (i + 5)) & 3];
-      s += `<g transform="translate(${x} ${y}) rotate(${v * 90} 18 18)"><path fill="${i % 2 ? mid : dark}" opacity=".5" d="M0 0h36v36H0z"/><path fill="${f}" d="M0 0h36A36 36 0 0 1 0 36z"/></g>`;
+      s += `<g transform="translate(${x} ${y}) rotate(${v * 90} 18 18)"><path fill="${i % 2 ? mid : dark}" opacity=".5" d="M0 0h36v36H0z" shape-rendering="crispEdges"/><path fill="${f}" d="M-.4-.4H36A36 36 0 0 1-.4 36z"/></g>`;
     }
     return `<path fill="${dark}" d="M0 0h104v150H0z"/>${s}`;
   },
