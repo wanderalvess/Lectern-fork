@@ -1372,12 +1372,13 @@ function renderLibraries() {
     .filter((c) => (!q || c.title.toLowerCase().includes(q)) && matchKind(c))
     .sort((x, y) => (isShown(y) - isShown(x)) || x.title.localeCompare(y.title));
   const hiddenN = all.filter((c) => c.hidden).length;
+  const noKindN = all.filter((c) => !c.hidden && selKind(c) === 'none').length; // "Não mostrar": também não aparecem no app
   const chipDefs = [['all', t('m.lib.all'), all.length], ...[...(all.some((c) => c.hasIndex) ? ['course'] : []), 'movie', 'series', 'anime', 'video', 'sports', 'comic', 'book', 'news', 'deals', 'recipes', 'jobs', 'photos', 'audio'].map((k) => [k, t('m.kind.' + k), all.filter((c) => !c.hidden && selKind(c) === k).length]), ['hidden', t('m.lib.hiddenF'), hiddenN]].filter(([k, , n]) => k === 'all' || n > 0);
   return `
     <div class="m-page">
       <h1 class="m-title">${t('m.nav.libraries')}</h1>
       <p class="m-muted">${t('m.lib.help')}</p>
-      <div class="lib-sum">${t('m.lib.summary', { n: all.length, v: all.length - hiddenN, h: hiddenN })}</div>
+      <div class="lib-sum">${t('m.lib.summary', { n: all.length, v: all.length - hiddenN - noKindN, h: hiddenN })}${noKindN ? ' · ' + t('m.lib.noKind', { n: noKindN }) : ''}</div>
       <input id="lib-search" class="m-input" placeholder="${t('m.lib.search')}" value="${esc(state.libQuery)}">
       <div class="m-chips lib-chips">${chipDefs.map(([k, label, n]) => `<button class="m-chip ${f === k ? 'active' : ''}" data-lib-kind="${k}">${esc(label)}<span class="lib-n">${n}</span></button>`).join('')}</div>
       <div class="m-chan-list lib-grid">
@@ -2450,10 +2451,10 @@ function renderPlayer() {
         </div>
         <div>
           <input id="p-seek" class="m-seek" type="range" min="0" max="100" step="0.01" value="0" style="--played:0%;--buf:0%">
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-soft)">
+          <div class="p-foot">
             <span id="p-time">0:00 / 0:00</span>
             <span id="p-buf-info"></span>
-            ${next ? `<button class="m-link" id="p-next" style="padding:0;min-height:auto">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}
+            ${next ? `<button class="m-link" id="p-next">${t('m.player.next', { title: esc(next.title) })}</button>` : ''}
           </div>
         </div>
       </div>
@@ -2923,7 +2924,20 @@ async function checkUpdateNow() {
 }
 function refreshUpdateMsg() { const el = document.getElementById('upd-msg'); if (el) el.textContent = state.updMsg || ''; }
 
+// Rolagem por tela: abrir um canal começa pelo topo; voltar dele (ou do player) devolve a lista onde estava.
+// Na TV quem rola é o foco (tv.js).
+const scrollOf = {};
 function render() {
+  const from = state._screen, y = window.scrollY;
+  const to = state.playerLesson ? 'player' : state.activeCourse ? 'canal:' + state.activeCourse.id : 'aba:' + state.tab;
+  state._screen = to;
+  renderScreen();
+  if (TV || !from || from === to) return;
+  scrollOf[from] = y;
+  const back = !to.startsWith('player') && (from === 'player' || (from.startsWith('canal:') && to.startsWith('aba:')));
+  window.scrollTo(0, back ? scrollOf[to] || 0 : 0);
+}
+function renderScreen() {
   if (remoteHost) remoteHost.changed(); // TV: fechou ou abriu o player
   else if (remoteClient) Promise.resolve().then(remoteBarSync);
   if (state.offline && !state.playerLesson) return renderOffline(); // sem internet: só os baixados
