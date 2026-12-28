@@ -189,8 +189,8 @@ body.tv .m-seek::-webkit-slider-runnable-track { height: 8px; border-radius: 8px
 body.tv .m-seek::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -7px; }
 body.tv #p-time, body.tv #p-buf-info { font-size: 20px; }
 body.tv .m-player-ui > div:nth-last-child(2) > div { align-items: center; margin-top: 8px; }
-body.tv #p-next { font-size: 20px; padding: 10px 20px !important; border-radius: 12px; background: rgba(255, 255, 255, .12); color: #fff; }
-body.tv #p-next.tv-focus { background: #fff; color: #0B0C10; }
+body.tv #p-list, body.tv #p-next { font-size: 20px; padding: 10px 20px !important; border-radius: 12px; background: rgba(255, 255, 255, .12); color: #fff; }
+body.tv #p-list.tv-focus, body.tv #p-next.tv-focus { background: #fff; color: #0B0C10; }
 .tvp-help { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 16px; color: rgba(255, 255, 255, .6); pointer-events: none; }
 body.tv .p-hint { font-size: 28px; padding: 20px 30px; }
 body.tv .p-hint.seek { left: 50%; right: auto; top: 62%; transform: translate(-50%, -50%); opacity: 1; animation: none; }
@@ -317,3 +317,29 @@ body.tv .hh-spines { height: 32px; margin: 24px 0 26px; gap: 3px; }
 body.tv .hh-spines i { height: 21px; width: calc(var(--w) * 1.5); animation: none !important; }
 body.tv .hh-stand { align-self: center; padding: 0 26px 10px; }
 body.tv .hh-stand::after { height: 10px; box-shadow: none; }
+
+/* Player: lista de aulas/episódios e "A seguir", dirigidos pelo controle (playerKey em app.js) */
+.p-foot-r { display: flex; gap: 16px; min-width: 0; max-width: 62%; }
+body.tv #p-list { flex: none; }
+body.tv .p-panel { width: 620px; background: #10121A; }
+body.tv .p-panel header { padding: 34px 40px 14px; }
+body.tv .p-panel header .m-icon-btn { display: none; }
+body.tv .p-panel h3 { font-size: 30px; }
+body.tv .p-panel h4 { margin: 24px 18px 10px; font-size: 19px; }
+body.tv .p-panel-list { padding: 8px 22px 40px; }
+body.tv .p-ep { min-height: 84px; padding: 14px 18px; gap: 18px; }
+body.tv .p-ep i { width: 44px; font-size: 21px; }
+body.tv .p-ep b { font-size: 22px; }
+body.tv .p-ep small { font-size: 18px; }
+body.tv .p-ep > svg { width: 26px; height: 26px; }
+body.tv .p-ep.tv-focus { background: #F2F3F7; color: #0B0C10; outline: none; box-shadow: none !important; }
+body.tv .p-ep.tv-focus :is(i, small) { color: #3A3F55; }
+body.tv .p-ep.tv-focus > svg { color: #15803D; }
+body.tv .p-up { right: 60px; bottom: 60px; width: 520px; padding: 24px 28px; }
+body.tv .m-player-ui:not(.hidden) ~ .p-up { bottom: 158px; padding: 18px 24px; }
+body.tv .p-up small { font-size: 20px; }
+body.tv .p-up b { font-size: 26px; margin: 6px 0 20px; }
+body.tv .p-up div { gap: 18px; }
+body.tv .p-up button { height: 60px; padding: 0 24px; font-size: 20px; background: rgba(255, 255, 255, .14); color: #fff; }
+body.tv .m-player-ui.hidden ~ .p-up .tv-focus { background: #F2F3F7; color: #0B0C10; }
+body.tv .m-player-ui:not(.hidden) ~ .p-up .tv-focus { outline: none; box-shadow: none !important; }

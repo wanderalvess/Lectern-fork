@@ -1,6 +1,7 @@
 import { cacheGet, cachePut } from './comic-cache.js';
 import { groupSeries } from './series.js';
 import { parseCentralDirectory, localDataStart } from '../../../core/zip-index.js';
+import { coverArt } from './covers.js';
 import { getCover, getCoverMode, toThumb } from './comic-cover.js';
 // Leitor de quadrinhos (canais marcados como "Quadrinhos"): lista de edições e leitor de CBZ, CBR e PDF.
 // Funciona como uma camada própria por cima do app (#comics-root), então não mexe nas outras telas.
@@ -293,12 +294,13 @@ export function openComics({ api, course, t, onClose, resume }) {
     const w = (root.querySelector('.cr-list') || root).clientWidth - 32;
     return Math.max(3, Math.min(8, Math.floor((w + 16) / (132 + 16))));
   };
+  const art = course.reading === 'book' ? 'book' : 'comic'; // desenho enquanto a capa de verdade não vem
   function bookHtml({ c, i }, label) {
     const p = ctx.progress[String(c.id)];
     const fav = ctx.favs && ctx.favs['m:' + course.id + ':' + c.id];
     return {
       top: `<div class="cr-slot"><button class="cr-row cr-book" data-idx="${i}" aria-label="${esc(nice(c))}">
-        <span class="cr-cover f-${esc(c.format)}" data-idx="${i}"><b>${esc(c.format.toUpperCase())}</b>${p ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: p.page + 1 }))}</i>` : ''}</span>
+        <span class="cr-cover" data-idx="${i}" style="background:${coverArt(nice(c), art)}">${p ? `<i class="cr-tag">${esc(t('m.comics.pageTag', { n: p.page + 1 }))}</i>` : ''}</span>
       </button>
       <span class="m-fav cr-fav${fav ? ' on' : ''}" role="button" tabindex="0" data-fav="m:${esc(String(course.id))}:${esc(String(c.id))}" data-title="${esc(nice(c))}" aria-label="${esc(t('m.fav.toggle'))}">${ICON.heart}</span></div>`,
       bottom: `<div class="cr-label"><span class="cr-bt">${esc(label || nice(c))}</span><span class="cr-bm">${esc(c.format.toUpperCase())}${c.size ? ' · ' + esc(fmtBytes(c.size)) : ''}</span></div>`,
@@ -311,7 +313,7 @@ export function openComics({ api, course, t, onClose, resume }) {
     return {
       top: `<div class="cr-slot"><button class="cr-stack" data-series="${esc(g.key)}" aria-label="${esc(g.name)} · ${esc(t('m.comics.nEd', { n: g.items.length }))}">
         <span class="cr-pile" aria-hidden="true"><i></i><i></i></span>
-        <span class="cr-cover f-${esc(top.c.format)}" data-idx="${top.i}"><b>${esc(top.c.format.toUpperCase())}</b><i class="cr-tag cr-count-tag">${esc(t('m.comics.nEd', { n: g.items.length }))}</i></span>
+        <span class="cr-cover" data-idx="${top.i}" style="background:${coverArt(g.name, art)}"><i class="cr-tag cr-count-tag">${esc(t('m.comics.nEd', { n: g.items.length }))}</i></span>
       </button></div>`,
       bottom: `<div class="cr-label"><span class="cr-bt">${esc(g.name)}</span><span class="cr-bm">${esc(started.length ? t('m.comics.seriesReading', { n: last.num ?? started.length, k: started.length, total: g.items.length }) : t('m.comics.nEd', { n: g.items.length }))}</span></div>`,
     };
